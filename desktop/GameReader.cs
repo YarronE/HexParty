@@ -75,14 +75,23 @@ internal static class GameReader
             notice = "英雄名单不完整，等待更新";
             return null;
         }
-        var own = me.Prop("items").Rows().Select(i => i.Str("itemID")).Where(Catalog.Items.Contains)
-            .Distinct().Take(6).ToArray();
+        // Normalize upgraded tear items to the corresponding catalog entry. Completed
+        // quest rewards consume one slot, even when two or three components disappear.
+        var inventory = me.Prop("items").Rows().Select(i => i.Str("itemID")).Take(12).ToArray();
+        var completed = inventory.Select(x => x switch
+        {
+            "228002" => "1156", "223069" => "1361", "226668" => "2141", _ => ""
+        }).Where(Catalog.Cards.ContainsKey).Distinct().ToArray();
+        var own = inventory.Select(x => x switch
+        {
+            "3040" => "3003", "3042" => "3004", "3121" => "3119", _ => x
+        }).Where(Catalog.Items.Contains).Distinct().Take(6 - completed.Length).ToArray();
         var players = ReadRows(my, "scores");
         var end = node.Prop("events").Prop("Events").Rows().LastOrDefault(x => x.Str("EventName") == "GameEnd");
         bool? win = end.Str("Result") switch { "Win" => true, "Lose" or "Loss" => false, _ => null };
         notice = "对局已连接";
         return new(allies[0], allies, enemies, own, players, seconds, end.ValueKind == JsonValueKind.Object,
-            win, side == "ORDER" ? 100 : 200);
+            win, side == "ORDER" ? 100 : 200, completed);
     }
 
     private static bool IsNumber(this JsonElement node, out double value)
@@ -112,6 +121,25 @@ internal static class GameReader
         }
         if (rows.Count == 5 && rows.Any(p => p.K + p.A > rows.Sum(x => x.K))) return [];
         return rows.ToArray();
+    }
+
+    // Optional fields on already matched, local end-of-game data. They describe what
+    // was held at the end, which may differ from a click after a random transformation.
+    // If the payload contains conflicting or unknown IDs, fall back to our own notes.
+    private static string[]? FinalAugments(JsonElement stats)
+    {
+        var ids = new List<string>(6);
+        for (int slot = 1; slot <= 6; slot++)
+        {
+            var a = stats.Str($"playerAugment{slot}");
+            var b = stats.Str($"PLAYER_AUGMENT_{slot}");
+            if (a != "" && b != "" && a != b) return null;
+            var id = a != "" ? a : b;
+            if (id is "" or "0") continue;
+            if (!Catalog.Cards.ContainsKey(id) || ids.Contains(id)) return null;
+            ids.Add(id);
+        }
+        return ids.Count == 0 ? null : ids.ToArray();
     }
 
     public static Final? Result(JsonElement node, long expected, Live game, bool history)
@@ -150,6 +178,8 @@ internal static class GameReader
         var ordered = rows.OrderBy(r => Array.IndexOf(game.Allies, r.Hero)).ToArray();
         if (game.Players.Any(p => ordered.Any(r => r.Hero == p.Hero &&
             (r.K < p.K || r.D < p.D || r.A < p.A)))) return null;
-        return new(ordered, win ?? game.Win, history ? "history" : "result");
+        var self = people.Where(x => Catalog.Hero(x) == game.Hero).ToArray();
+        var augments = self.Length == 1 ? FinalAugments(self[0].Prop("stats")) : null;
+        return new(ordered, win ?? game.Win, history ? "history" : "result", augments);
     }
 }

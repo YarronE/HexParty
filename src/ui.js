@@ -9,6 +9,7 @@ const state = {
   view: 'aug',
   hero: '222',
   picks: [],
+  completed: [],
   offer: [],
   own: [],
   flags: [],
@@ -82,9 +83,9 @@ function sources() {
     `<article>
   <h3>国服 16.24 · 常规海克斯大乱斗</h3><p>${source}，data-v29。北京时间 2026 年 12 月 10 日至 23 日 11 时，七个大区合计 ${fmt(meta.valid)} 局有效样本。非全服、非活动模式。离线快照不会自动更新。</p>
   <p>强化只统计结算持有人次，同一人同一项去重。少于 3,000 人次标注样本少，未收录的组合放在末尾。持有人次不等于出现次数，也不能说明胜负。</p>
-  <h3>推荐排序</h3><p>同英雄下，持有人次与最高人次之比开平方，再乘 50。匹配打法加 20，匹配装备加 30 或已有暴击装加 12，强化联动加 28，冲突减 120，小样本减 65。规则只帮助比较，联动来自效果分析，没有实测组合或重掷概率。</p>
+  <h3>推荐排序</h3><p>同英雄下，持有人次与最高人次之比开平方，再乘 50。匹配打法加 20，匹配装备加 30 或已有暴击装加 12，首项强化联动加 28，第二、三项各加 8。遇到冲突时取消联动加成并减 120，小样本减 65。规则只帮助比较，联动来自效果分析，没有实测组合或重掷概率。</p>
   <h3>选人和出装</h3><p>阵容按前排 22、开团 16、保护 12、物理和魔法输出各 13、持续输出 14 计分。双前排和双持续输出各加 5。比较阵容时，英雄平均胜率每高于或低于 50% 一个百分点，排序加或减 1.6 分，最多 8 分。职责按常见打法估计。</p>
-  <p>三件套沿用来源的推荐顺序，优先采用来源定义的高分组，也包括全体或人工复核的路线。普通成装统计仅看至少 300 秒且排除干扰强化后的样本。顺风更容易完成大件，持有次数不能直接说明购买收益。</p>
+  <p>下一件优先看已选强化要求的装备，再看契合的属性、阵容和已购装备。已完成任务的材料、互斥和已购装备会跳过。三件套沿用来源的推荐顺序，优先采用来源定义的高分组，也包括全体或人工复核的路线。普通成装统计仅看至少 300 秒且排除干扰强化后的样本。顺风更容易完成大件，持有次数不能直接说明购买收益。</p>
   <h3>离线与许可</h3><p>本机运行，无账号、无上传，刷新会清空本局。点击外部资料才会联网。原创代码 MIT，统计经筛选、压缩，沿用 <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>，须署名、限非商业使用。英雄、装备和强化资料来自 Riot Data Dragon 与腾讯，图标经压缩，效果为中文简述。具体以游戏为准。</p>
   <p>独立爱好者项目，未完成官方登记或审核。<a target="_blank" rel="noopener" href="https://github.com/YarronE/HexParty">查看源码</a></p><small>${legal}</small></article>`,
   )
@@ -115,6 +116,7 @@ function switchHero(id, view = 'aug') {
       hero: id,
       style: 'auto',
       picks: [],
+      completed: [],
       offer: [],
       own: [],
       filter: '',
@@ -138,7 +140,7 @@ function picker(kind, i) {
       'picker',
       hero ? '英雄、外号或首字母' : kind === 'owned' ? '输入装备名' : '名称、效果或首字母',
     ) +
-      (kind === 'offer' ? '<p class="hint" id="fast">可连续选择，或用空格分隔三个名字后按回车。</p>' : '') +
+      (kind === 'offer' ? '<p class="hint" id="fast">可连续选择，或用空格分隔两到四个名字后按回车。</p>' : '') +
       '<div id="choices" class="choices"></div>',
     'picker',
   )
@@ -147,11 +149,11 @@ function picker(kind, i) {
 function pickerRows(q) {
   const isHero = target === 'hero' || target === 'player',
     isItem = target === 'owned'
-  if (target === 'offer' && splitInput(q).length > 1) {
+  if (target === 'offer' && cardTokens(q).length > 1) {
     const found = resolveCards(q)
     $('choices').innerHTML = found
       ? btn('batch', found.map((id) => A[id].name).join(' / ') + ' · 比较', 'primary')
-      : '<p class="warn">请填两到三个不同的强化，重名时用完整名称。</p>'
+      : '<p class="warn">请填两到四个不同的强化，重名时用完整名称。</p>'
     return
   }
   const items = isHero
@@ -182,15 +184,20 @@ const splitInput = (q) =>
     .trim()
     .split(/[\s,，、/]+/)
     .filter(Boolean)
+const spacedNames = Object.values(A).map((a) => a.name).filter((name) => /\s/.test(name))
+function cardTokens(q) {
+  for (const name of spacedNames) q = q.replaceAll(name, name.replace(/\s/g, ''))
+  return splitInput(q)
+}
 function resolveCards(q) {
-  const parts = splitInput(q)
+  const parts = cardTokens(q)
   const ids = parts.map((part) => {
     const exact = Object.values(A).filter((x) => x.name === part)
     const all = Object.values(A).filter((x) => Engine.keys(x, false).includes(Engine.norm(part)))
     return exact[0]?.id || (all.length === 1 ? all[0].id : null)
   })
   return ids.length >= 2 &&
-    ids.length <= 3 &&
+    ids.length <= 4 &&
     ids.every((i) => i && !s.picks.includes(i)) &&
     new Set(ids).size === ids.length
     ? ids

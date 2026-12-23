@@ -45,8 +45,19 @@ function duoText() {
   const award = s.fun ? ['峡谷连体婴', '买一送一', '团战固定搭子'][s.seed % 3] : '共同参战'
   return `${award}　${displayName(a)} 和 ${displayName(b)} 至少一起参与了 ${pair.minimum} 次击杀（全队 ${teamKills} 次）。`
 }
+function recapBuild() {
+  const augments = s.report?.augments
+  if (!augments) return null
+  const { hero, source, ids } = augments
+  const label = H[hero].name + ' · ' + source
+  const names = ids.map((id) => A[id].name)
+  const lines = []
+  for (let i = 0; i < names.length; i += 3) lines.push(names.slice(i, i + 3).join('  /  '))
+  return { label, ids, lines, text: label + '　' + names.join('、') }
+}
 function recapView() {
   if (!s.report) return playerForm()
+  const build = recapBuild()
   const { result, available, teamKills } = s.report
   const skipped = Object.keys(available)
     .filter((k) => !available[k])
@@ -57,6 +68,8 @@ function recapView() {
   <div class="spread options"><span>${result.length} 人 · ${teamKills == null ? '未填全队击杀' : '全队 ' + teamKills + ' 杀'} · 单局娱乐分</span><div class="line">
   ${result[0]?.byChampion ? '<small>按英雄显示 · 已匿名</small>' : `<label><input type="checkbox" id="anon" ${s.anon ? 'checked' : ''}> 隐藏昵称</label>`}${s.fun ? btn('shuffle', '换一批梗', 'ghost') : ''}${btn('copy', '复制战报', 'ghost')}${btn('png', '保存图片', 'primary')}</div></div>
   ${skipped.length ? `<p class="hint">未计入${skipped.join('、')}。单人、数据不全或合计为零时跳过对应项。</p>` : ''}
+  ${build ? `<div class="recap-build"><b>${esc(build.label)}</b>${list(build.ids, (id) =>
+    `<span>${img('a', id)}${esc(A[id].name)}</span>`)}</div>` : ''}
   ${s.report.pair ? `<p class="notice">${esc(duoText())}</p>` : ''}
   <div class="reports">${list(ranked, (r) => {
     const [award, desc] = Report.quote(r, s.fun, s.seed)
@@ -79,6 +92,7 @@ function recapView() {
 function recapText() {
   return [
     `海克斯开黑局 · ${s.win}${s.demo ? '（示例）' : ''} · 单局娱乐分`,
+    recapBuild()?.text,
     duoText(),
     ...s.report.result.map((r) => {
       const [title, desc] = Report.quote(r, s.fun, s.seed)
@@ -91,7 +105,9 @@ function recapText() {
 async function poster() {
   const demo = s.demo,
     duo = duoText(),
-    offset = duo ? 76 : 0
+    build = recapBuild(),
+    duoHeight = duo ? 76 : 0,
+    offset = duoHeight + (build ? 26 + build.lines.length * 38 : 0)
   const rows = s.report.result.map((r) => ({
     ...r,
     caption: displayName(r),
@@ -129,6 +145,10 @@ async function poster() {
     grey,
   )
   if (duo) line(60, 222, duo, 28, teal, 960)
+  if (build) {
+    line(60, 217 + duoHeight, build.label, 23, gold, 235)
+    build.lines.forEach((names, i) => line(313, 217 + duoHeight + 38 * i, names, 24, white, 710))
+  }
   for (const r of rows) {
     const y = 190 + offset + r.index * 205
     g.fillStyle = '#0f2333'

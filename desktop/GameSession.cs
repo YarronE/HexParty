@@ -105,7 +105,8 @@ internal sealed class GameSession
             endSeen = firstResult = null;
             lastStatus = "";
             return Change(new(first ? "start" : "live", current.Hero, current.Allies, current.Enemies,
-                current.Items, Status: flow == null ? "已连接 · 局内数据" : "已连接 · 自动识别中"));
+                current.Items, Status: flow == null ? "已连接 · 局内数据" : "已连接 · 自动识别中",
+                Completed: current.Completed));
         }
         Active = false;
         // A disconnected API is not proof of a win, loss or even a finished match.
@@ -154,6 +155,7 @@ internal sealed class GameSession
         return next with
         {
             Win = next.Win ?? previous.Win,
+            Augments = next.Augments ?? previous.Augments,
             Players = next.Players.Zip(previous.Players, (a, b) => a with
             {
                 Hit = a.Hit ?? b.Hit,

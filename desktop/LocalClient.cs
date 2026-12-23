@@ -172,7 +172,8 @@ internal sealed class LocalClient : IDisposable
         if (league == null || id <= 0) return null;
         using var end = await Read("lol-end-of-game/v1/eog-stats-block", false, token);
         var result = end == null ? null : GameReader.Result(end.RootElement, id, game, false);
-        if (result?.Win != null && result.Players.All(r => r.Hit.HasValue && r.Tank.HasValue)) return result;
+        if (result?.Win != null && result.Augments != null &&
+            result.Players.All(r => r.Hit.HasValue && r.Tank.HasValue)) return result;
         using var detail = await Read($"lol-match-history/v1/games/{id}", false, token);
         return detail != null && GameReader.Result(detail.RootElement, id, game, true) is { } history
             ? GameSession.Merge(result, history) : result;

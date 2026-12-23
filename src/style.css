@@ -821,6 +821,26 @@ header {
   width: 100%;
   border-radius: 5px;
 }
+.recap-build {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 14px 0;
+  font-size: 15px;
+}
+.recap-build b {
+  color: var(--gold);
+}
+.recap-build span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.recap-build img {
+  width: 32px;
+  height: 32px;
+}
 .notice {
   border-left: 3px solid var(--teal);
   padding: 8px 12px;
@@ -857,6 +877,56 @@ header {
 .item.owned {
   background: #082c35;
   border-color: #327675;
+}
+.cards.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.four .card {
+  padding-inline: 14px;
+}
+.four .sigil {
+  width: 66px;
+  height: 76px;
+}
+.four .cardHead {
+  gap: 9px;
+}
+.four .cardHead h3 {
+  font-size: 19px;
+}
+@media (max-width: 1100px) {
+  .cards.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 730px) {
+  .cards.four { grid-template-columns: 1fr; }
+}
+.nextGear {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 10px;
+}
+.nextGear .panel {
+  display: grid;
+  grid-template-columns: auto auto minmax(70px, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.nextGear .panel > span {
+  color: var(--teal);
+  text-align: right;
+}
+@media (max-width: 520px) {
+  .nextGear .panel {
+    grid-template-columns: auto 1fr;
+    gap: 6px;
+  }
+  .nextGear .panel > span {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
 }
 .bag {
   margin: 17px 0;

@@ -29,7 +29,7 @@ internal static class Sample
     });
 
     public static JsonElement Response(bool end = false, bool reversed = false, bool ambiguous = false,
-        string mode = "KIWI", double time = 994, bool rawName = true)
+        string mode = "KIWI", double time = 994, bool rawName = true, int[]? inventory = null)
     {
         var rows = Home.Concat(Away).Select((id, i) =>
         {
@@ -42,7 +42,7 @@ internal static class Sample
                 rawChampionName = i == 0 && rawName ? "game_character_displayname_Jinx" : "",
                 championName = i == 0 ? "金克丝" : "",
                 championId = i == 0 ? 0 : int.Parse(id),
-                items = new[] { new { itemID = 6676 }, new { itemID = 2003 } },
+                items = (i == 0 && inventory != null ? inventory : [6676, 2003]).Select(itemID => new { itemID }),
                 scores = new { kills = line[0], deaths = line[1], assists = line[2] }
             };
         }).Reverse().ToArray();
@@ -55,7 +55,7 @@ internal static class Sample
         });
     }
 
-    public static JsonElement Result(long id = Game, bool mismatch = false, bool partial = false, bool wrongKda = false, bool updated = false)
+    public static JsonElement Result(long id = Game, bool mismatch = false, bool partial = false, bool wrongKda = false, bool updated = false, int[]? augments = null)
     {
         var players = Home.Select((hero, i) =>
         {
@@ -67,6 +67,12 @@ internal static class Sample
                 ["ASSISTS"] = row[2],
                 ["TOTAL_HEAL"] = 9000
             };
+            if (augments != null)
+            {
+                if (i == 0)
+                    for (var k = 0; k < augments.Length; k++) stats["PLAYER_AUGMENT_" + (k + 1)] = augments[k];
+                else stats["PLAYER_AUGMENT_1"] = 1013;
+            }
             if (!partial)
             {
                 stats["TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"] = row[3];
@@ -102,6 +108,9 @@ internal static class Sample
                 totalDamageDealtToChampions = Stats[i][3],
                 totalDamageTaken = Stats[i][4],
                 timeCCingOthers = Stats[i][6],
+                playerAugment1 = i == 0 ? 1336 : 1022,
+                playerAugment2 = i == 0 ? 2010 : 0,
+                playerAugment3 = 0,
                 totalHeal = 23000
             }
         })
@@ -122,6 +131,18 @@ internal static class Sample
         var live = GameReader.Current(Response(true), Over, out _)!;
         return new("report", Hero: live.Hero, Report: GameReader.Result(Result(), Game, live, false)!, Preview: true);
     }
+    public static string[] Deck(int stage, bool changed)
+    {
+        string[] titles = stage switch
+        {
+            0 => ["关键暴击", changed ? "升级：无尽之刃" : "火上浇油", "暴击律动"],
+            1 => ["双发快射", "珠光护手", changed ? "踢踏舞" : "终极刷新"],
+            2 => [changed ? "升级：收集者" : "灵巧", "万用瞄准镜", "远射天资", "大力"],
+            _ => ["灵魂虹吸", changed ? "更万用的瞄准镜" : "穿针引线", "易损"]
+        };
+        return titles.Select(n => Catalog.Cards.Single(x => x.Value == n).Key).ToArray();
+    }
+
     public static string[] Cards(bool reroll)
     {
         string[] names = reroll ? ["超凡邪恶", "杀戮时间到了", "急急小子"] : ["灵巧", "大力", "万用瞄准镜"];

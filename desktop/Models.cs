@@ -108,19 +108,22 @@ internal sealed record Flow(string Phase, long Game, long Queue, string Mode)
     }
 }
 internal sealed record Live(string Hero, string[] Allies, string[] Enemies, string[] Items,
-    Player[] Players, double Time, bool Ended, bool? Win, int Team);
+    Player[] Players, double Time, bool Ended, bool? Win, int Team, string[]? Completed = null);
 
-internal sealed record Final(Player[] Players, bool? Win, string Source);
+internal sealed record Final(Player[] Players, bool? Win, string Source, string[]? Augments = null);
 
 // One small, typed envelope. No raw frame, account identifiers, game IDs, credentials or raw JSON in the web view.
 internal sealed record Update(string Kind, string Hero = "", string[]? Allies = null, string[]? Enemies = null,
     string[]? Items = null, string[]? Cards = null, string[]? Bench = null, Final? Report = null,
-    string Status = "", bool Preview = false, int Frame = 0, long Round = 0);
+    string Status = "", bool Preview = false, int Frame = 0, long Round = 0,
+    long Offer = 0, int Slot = -1, [property: JsonIgnore] long Lease = 0, string[]? Completed = null);
 
 internal sealed record Advice(string Title, string Tag, string Reason, bool Highlight);
-internal sealed record Hud(string Hero, string Ally, string Enemy, string Build, Advice[] Cards)
+internal sealed record Hud(string Hero, string Ally, string Enemy, string Build, Advice[] Cards,
+    string Picks = "", string Why = "")
 {
     public bool Valid() => Hero?.Length is > 0 and < 32 && Ally?.Length < 72 && Enemy?.Length < 72 &&
-        Build?.Length < 96 && Cards?.Length is 0 or 3 && Cards.All(c => c != null &&
+        Build?.Length < 96 && Picks?.Length < 128 && Why?.Length < 96 &&
+        Cards?.Length is 0 or 3 or 4 && Cards.All(c => c != null &&
         c.Title?.Length is > 0 and < 32 && c.Tag?.Length < 36 && c.Reason?.Length < 160);
 }

@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>HexParty</AssemblyName>
     <RootNamespace>HexParty</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Description>海克斯开黑局 · 本地桌面助手</Description>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <DebugType>none</DebugType>

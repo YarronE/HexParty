@@ -10,14 +10,22 @@ internal static class OverlayArt
     private static readonly Color Muted = Color.FromArgb(188, 207, 221);
     private static readonly Color Mint = Color.FromArgb(107, 243, 221);
     private static readonly Color Gold = Color.FromArgb(248, 213, 151);
-    internal static Rectangle Place(Size size, int panel)
+    internal static bool CanShow(Size size, int panel, int count)
+    {
+        if (panel > 0) return panel <= count;
+        if (count == 0) return true;
+        // Narrow displays keep the advice row clear. The side panel returns after selection.
+        return Place(size, 0).Right + 6 < Place(size, 1, count).Left;
+    }
+
+    internal static Rectangle Place(Size size, int panel, int count = 3)
     {
         var scale = Math.Clamp(size.Height / 1080f, .76f, 2.5f);
-        if (panel == 0) return new((int)(15 * scale), (int)(85 * scale), (int)(342 * scale), (int)(129 * scale));
+        if (panel == 0) return new((int)(15 * scale), (int)(85 * scale), (int)(342 * scale), (int)(174 * scale));
         var h = size.Height;
-        var w = (int)(h * .316);
-        var center = size.Width / 2 + (int)(h * .342 * (panel - 2));
-        return new(center - w / 2, (int)(h * .724), w, (int)(h * .122));
+        int w = (int)Math.Min(h * .316, size.Width - h * .342 * (count - 1) - 4);
+        var center = size.Width / 2 + (int)(h * CardLayout.Offset(panel - 1, count));
+        return new(center - w / 2, (int)(h * .035), w, (int)(h * .122));
     }
 
     private static void Line(Graphics g, string text, float x, float y, float width, float height, float px,
@@ -38,18 +46,19 @@ internal static class OverlayArt
     public static void Panel(Graphics g, Size size, Hud hud, int panel)
     {
         var state = g.Save();
-        g.ScaleTransform(size.Width / 342f, size.Height / 129f);
+        int height = panel == 0 ? 174 : 129;
+        g.ScaleTransform(size.Width / 342f, (float)size.Height / height);
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var summary = panel == 0;
         var hot = !summary && hud.Cards[panel - 1].Highlight;
         var accent = summary ? Gold : hot ? Mint : Color.FromArgb(126, 165, 182);
-        using var bg = new LinearGradientBrush(new Rectangle(0, 0, 342, 129), hot ? Color.FromArgb(13, 60, 66) :
+        using var bg = new LinearGradientBrush(new Rectangle(0, 0, 342, height), hot ? Color.FromArgb(13, 60, 66) :
             Color.FromArgb(13, 35, 51), Color.FromArgb(4, 13, 23), 30);
-        g.FillRectangle(bg, 0, 0, 342, 129);
+        g.FillRectangle(bg, 0, 0, 342, height);
         using var edge = new Pen(Color.FromArgb(hot ? 240 : 140, accent), hot ? 2.5f : 1.5f);
         using var mark = new SolidBrush(accent);
-        g.DrawRectangle(edge, 1, 1, 340, 127);
+        g.DrawRectangle(edge, 1, 1, 340, height - 2);
         g.FillRectangle(mark, 0, 0, hot ? 342 : 62, 3);
         using var separator = new Pen(Color.FromArgb(58, 182, 211, 227));
         if (summary)
@@ -61,10 +70,13 @@ internal static class OverlayArt
             g.DrawLine(separator, 16, 44, 326, 44);
             Line(g, "我方", 13, 48, 54, 24, 15, Mint, FontStyle.Bold);
             Line(g, "对方", 13, 72, 54, 24, 15, Gold, FontStyle.Bold);
-            Line(g, "出装", 13, 96, 54, 24, 15, Ink, FontStyle.Bold);
+            Line(g, "已选", 13, 96, 54, 24, 15, Mint, FontStyle.Bold);
+            Line(g, "出装", 13, 120, 54, 24, 15, Ink, FontStyle.Bold);
             Line(g, hud.Ally, 67, 48, 261, 24, 15.5f, Ink);
             Line(g, hud.Enemy, 67, 72, 261, 24, 15.5f, Ink);
-            Line(g, hud.Build, 67, 96, 261, 24, 15.5f, Ink);
+            Line(g, hud.Picks.Length > 0 ? hud.Picks : "等你选牌 · 自动记录", 67, 96, 261, 24, 15, Mint);
+            Line(g, hud.Build, 67, 120, 261, 24, hud.Build.Length > 16 ? 13.5f : 15f, Ink, FontStyle.Bold);
+            Line(g, hud.Why, 67, 143, 261, 23, 13.5f, Gold);
         }
         else
         {
@@ -93,10 +105,11 @@ internal static class OverlayArt
             SurroundColors = [Color.FromArgb(6, 15, 25)]
         };
         g.FillPath(halo, glow);
-        Line(g, "模拟对局   /   悬浮窗位置", 420, 66, 760, 72, 26, Gold, FontStyle.Bold, StringAlignment.Center);
+        Line(g, "模拟对局    /    选牌后自动记录，重掷后重新比较", 280, 734, 1040, 72, 24, Gold, FontStyle.Bold, StringAlignment.Center);
         for (int i = 0; i <= hud.Cards.Length; i++)
         {
-            var region = Place(image.Size, i);
+            if (!CanShow(image.Size, i, hud.Cards.Length)) continue;
+            var region = Place(image.Size, i, hud.Cards.Length);
             if (i > 0)
             {
                 var center = region.X + region.Width / 2;
@@ -109,7 +122,7 @@ internal static class OverlayArt
                 Line(g, i.ToString(), center - 32, 251, 64, 63, 32, Gold, FontStyle.Bold, StringAlignment.Center);
                 Line(g, hud.Cards[i - 1].Title, region.Left + 22, 346, region.Width - 44, 63, 22, Ink, FontStyle.Bold, StringAlignment.Center);
                 Line(g, "候选强化", region.Left + 22, 416, region.Width - 44, 36, 18, Muted, alignment: StringAlignment.Center);
-                Line(g, "Ctrl + Shift + " + i + "  记录", region.Left + 22, 517, region.Width - 44, 38, 18, Mint, alignment: StringAlignment.Center);
+                Line(g, "游戏内点选后自动记下", region.Left + 22, 517, region.Width - 44, 38, 18, Mint, alignment: StringAlignment.Center);
             }
             var state = g.Save();
             g.TranslateTransform(region.Left, region.Top);
@@ -156,7 +169,7 @@ internal sealed class GlassPanel(int panel) : Form
 
     public void Present(Rectangle area, Hud hud)
     {
-        var pos = OverlayArt.Place(area.Size, panel);
+        var pos = OverlayArt.Place(area.Size, panel, hud.Cards.Length);
         pos.Offset(area.Location);
         if (pos != Bounds) Bounds = pos;
         if (current != hud) { current = hud; Invalidate(); }

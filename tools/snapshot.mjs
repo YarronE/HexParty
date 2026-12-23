@@ -61,7 +61,11 @@ const effects = Object.fromEntries(
   (await readFile('tools/effects.txt', 'utf8'))
     .trim()
     .split(/\r?\n/)
-    .map((x) => x.split(' ')),
+    .map((line) => {
+      const entry = /^(\d+)\s+(.+)$/.exec(line)
+      assert.ok(entry, 'Invalid augment description')
+      return [entry[1], entry[2]]
+    }),
 )
 const urls = {}
 function samples(map) {

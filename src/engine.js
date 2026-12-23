@@ -142,6 +142,44 @@ const Engine = (() => {
     }
   }
   const pairs = [
+    ['1336', '2010', '暴击时可追加伤害，还能再触发一次攻击特效。'],
+    ['1336', '1048 3123', '技能可以暴击，做出无尽后也能利用暴击收益。'],
+    ['1336', '1047 1077 1092 1328 3018', '无尽成装后，暴击还能触发追加伤害。'],
+    ['1022 1081 1079 1328 1134 1322 2096 3085 3131', '1225 1074 1087 2009 2010 2016 3016 3058', '连续普攻能多次触发攻击特效。'],
+    ['1029 1087 1225 2009 2010', '1036 1058 1181 2016', '能多次触发攻击特效，留意同一目标的冷却。'],
+    ['1115 1071 1170', '3052', '射程提高后，在射程末端打出增伤。'],
+    ['1026', '1081 1098 1322 1373 3078', '移速差能带来额外伤害，边打边拉开。'],
+    ['1311', '3051', '消耗更多法力时护盾更厚，留意蓝量。'],
+    ['1311 3051', '1056', '堆法力也能增加最大生命值。'],
+    ['3036', '1311 1056', '两种技能轮流命中，叠起最大法力。'],
+    ['1311 3051 1067', '1068 1388 2100 1058', '频繁施法可多次触发效果，注意剩余法力。'],
+    ['1181', '1013', '生命值能转成普攻伤害，但星界躯体会降低输出。'],
+    ['1181', '1401', '更高的最大生命值能提供额外普攻伤害。'],
+    ['1007', '2157', '额外攻击力能提高死亡之舞的击杀回复。'],
+    ['1007', '3058', '新增攻击力会转为攻速，适合持续普攻。'],
+    ['1007', '1205', '额外攻击力会转成法强，留意技能加成。'],
+    ['1206', '1097 3094 1390', '法强可以转成攻击力，先看现有装备。'],
+    ['1205 3059', '1030', '转出的法强也能进一步提高技能急速。'],
+    ['1205 3059', '1129', '转出的法强也能增加普攻伤害。'],
+    ['1001 1063 2076 2138 3134 3263', '1324', '叠起额外双抗，治疗和护盾也会变强。'],
+    ['1001 1063 2076 2138 3134 3263', '3264 3265', '额外抗性可继续放大，先看对面伤害类型。'],
+    ['3264 3265', '1324', '补抗性还能提升治疗和护盾。'],
+    ['1020 3131 3263', '1020 3131 3263', '低血量时多项强化生效，小心对面斩杀。'],
+    ['1015', '1020 1077 2043 2073 2077 2091 2098 2132 3121 3131', '回复生命时，也能伤到附近敌人。'],
+    ['1314', '1057 1180 1315 2131', '护盾触发时可短暂提高适应之力。'],
+    ['1037 1076 1095 1141 1324 2004 2104 3163', '1331 1379 1420 3039', '给队友的治疗或护盾能兼顾两项效果。'],
+    ['1379', '1022 1079 1081 3085', '攻速越高，用普攻治疗队友的机会越多。'],
+    ['1152 1353 1375', '1013', '可以继续堆生命值，但星界躯体会降低输出。'],
+    ['1152 1353 1375', '1401', '生命值加成适合需要扛伤的前排。'],
+    ['1152 1353 1375 1401', '3063', '额外生命值可以提供穿甲，先确认物理输出占比。'],
+    ['1002', '1318 1996', '留意装备生效的间隔，下一轮可以更快用到。'],
+    ['1092 2127', '1319 1361 1320 1336 3150', '可以加强装备触发的伤害。'],
+    ['1004', '1067 1133 1045 1103 1150 1151 1388', '强化基础技能，靠频繁施法持续输出。'],
+    ['1018 1314 1333 1344 2144 3025 3051', '1314 1037', '护盾能带来额外收益，留好触发时机。'],
+    ['1015', '1067 1060 1138 3129', '自身回复也能转化成额外伤害。'],
+    ['1005 1037 1076 1095 1118 1141 2004', '1076 1095 1118 1141 2004 2104 2144 3025 3149 3163', '治疗或护盾能同时触发多项效果。'],
+    ['1156', '1097 1030 3094 1390', '法强路线一致，注意任务成装时间。'],
+    ['1204', '1063 1388 3016 3132', '都需要多次叠层，越早拿到收益越高。'],
     ['1048 1092 1118 3123', '1047 1077 1080 1328 1336 2010', '暴击几率能兼顾更多触发效果。'],
     ['1029', '1058 2010 2016 2127', '技能能触发攻击特效，留意同目标冷却。'],
     ['1092', '1036 1045 2102', '持续灼烧也有机会暴击。'],
@@ -151,7 +189,22 @@ const Engine = (() => {
     ['1048 1058 1133 1045 1415', '1068 1388 1103 1150 1151', '多放几次技能，就多几次触发机会。'],
     ['1071 1115 1170', '1081 1022 3052 1079', '在射程边缘走砍，别为追人丢掉距离。'],
     ['1097 1390 3094', '1030 1129', '叠法强还能加强另一项效果。'],
-    ['1098', '1068 1388 2100', '技能急速还能提供移速。'],
+    ['1116 1187 1348', '1116 1187 1348', '闪现次数或充能增加，留一次脱身。'],
+    ['1329 1358 1392 2088', '1329 1358 1392 2088', '围绕雪球打消耗，确认召唤师技能栏。'],
+    ['1026', '1105 1195 1305 1308 2026 2098 2125', '提高移速后，更容易拉开移速差。'],
+    ['1195', '1373', '体型越小，能吃到增伤的目标越多。'],
+    ['1044', '1076 1187 1416 3053 3086', '强化已有减速，方便接后续控制。'],
+    ['1028', '1036 1045 2102', '持续伤害能帮助叠起减抗，尽量不断伤害。'],
+    ['1113 1133 2103', '1113 1133 2103', '用远距离技能命中，兼顾两项效果。'],
+    ['1018 1136 1149 1323 1375', '2077', '留好指定技能，用定身触发更多收益。'],
+    ['1027 1063 1073 1315', '2064', '追击时多一段位移，留意生效条件。'],
+    ['1038 1320 1326 2026 3159', '1320 1326 2026 3116 3159', '适合收尾，等目标血线下降再追击。'],
+    ['1054 1996 2005 2133 2135 3048 3049 3078 3088', '1054 1996 2005 2133 2135 3048 3049 3078 3088',
+      '技能之间穿插普攻，别一口气丢完技能。'],
+    ['1067 1133 1390 1415 2073 2100', '1068 1388 2062 2123', '提升施法频率，多次命中才能发挥收益。'],
+    ['1045 1067 1390 1415 2073 2100', '2054 2072', '尽量用指定技能覆盖多个目标。'],
+    ['1020 1067 1138 2073 2132', '1332', '施法会花生命，留意回复和当前血量。'],
+    ['1098', '1068 1388 2100 3060', '技能急速还能提供移速。'],
     ['1037 1118 1141 1324', '1076 1095 2104 3025 3149 3163', '一轮治疗或护盾可以兼顾多种收益。'],
     ['1088 3055 3118', '1011 1112 1194 1211 1344 1349 1413 2134', '围绕开大打团，注意强化本身也可能有冷却。'],
     ['1018 1136 1149 1323 1375', '1018 1136 1149 1323 1375', '一次定身可以触发多项效果。'],
@@ -166,17 +219,35 @@ const Engine = (() => {
     ],
     ['1134', '1115 1170 1071 3052', '转近战后不能照搬远程走砍思路。'],
     ['1205', '1206', '两项属性转换方向相反，先确认游戏内效果。'],
+    ['3018', '1051 3016 1081 1328', '攻速改为暴击伤害，不能靠堆攻速加快触发。'],
+    ['2018', '3018 1051 3016 3058', '攻速转换会影响依赖普攻频率的效果。'],
+    ['1195', '1041 1353 1401', '体型变大后，巨人杀手的适用目标会变少。'],
+    ['1332', '3051', '施法改为消耗生命，可能很难再靠耗蓝获得护盾。'],
+    ['1325', '1041 1181 1353 1375', '牺牲最大生命值会抵消部分叠血收益。'],
     ['2018', '1022 1081 1328 1079', '攻速会转成技能急速，无法按平常方式提升普攻频率。'],
   ]
+  // One relation per pair. A conflict overrides a positive interaction in either order.
+  const synergy = new Map()
+  for (const [rows, sign] of [[pairs, 1], [clashes, -1]]) {
+    for (const [a, b, text] of rows)
+      for (const x of a.split(' '))
+        for (const y of b.split(' ')) {
+          if (x === y) continue
+          if (!A[x] || !A[y]) throw Error('强化联动引用未知项目 ' + x + ' / ' + y)
+          for (const key of [x + '/' + y, y + '/' + x])
+            if (!synergy.has(key) || sign < 0) synergy.set(key, { text, sign })
+        }
+  }
   const requirements = {
     1152: ['3084'],
+    1156: ['3089', '3157'],
     1318: ['3157'],
     1319: ['3068', '6664'],
     1320: ['6676'],
     1336: ['3031'],
     1361: ['3068', '6664'],
     1379: ['124011'],
-    1996: ['3078', '3100', '6662'],
+    1996: ['3078', '3100', '6662', '2510', '3508'],
     2140: ['3074'],
     2141: ['3074', '3748', '6698'],
     2143: ['6610'],
@@ -234,20 +305,16 @@ const Engine = (() => {
     const ready = requirements[id]?.some((i) => owned.includes(i))
     const support =
       owned.some((i) => I[i].tags.includes('CriticalStrike')) && has('1048 1092 1077 1328 2010 3123', id)
-    let note = '',
-      link = 0
-    for (const [group, sign] of [
-      [pairs, 1],
-      [clashes, -1],
-    ]) {
-      for (const [a, b, message] of group) {
-        const found = picked.find((k) => k !== id && ((has(a, id) && has(b, k)) || (has(b, id) && has(a, k))))
-        if (found) {
-          link = sign
-          note = '搭配「' + A[found].name + '」' + message
-          break
-        }
-      }
+    let note = ''
+    const links = [...new Set(picked)]
+      .map((other) => ({ id: other, ...synergy.get(id + '/' + other) }))
+      .filter((x) => x.sign)
+      .sort((a, b) => a.sign - b.sign)
+    const link = links[0]?.sign ?? 0
+    if (link) {
+      const first = links[0]
+      const more = links.filter((x) => x.sign === link).length - 1
+      note = (link > 0 ? '搭配' : '注意') + '「' + A[first.id].name + '」' + (more ? '等 ' + (more + 1) + ' 项' : '') + '，' + first.text
     }
     if (!note && ready)
       note =
@@ -293,10 +360,10 @@ const Engine = (() => {
       ? frequency * 50 +
         (fits ? 20 : 0) +
         (ready ? 30 : support ? 12 : 0) +
-        (link > 0 ? 28 : link < 0 ? -120 : 0) -
+        (link > 0 ? 28 + Math.min(2, links.length - 1) * 8 : link < 0 ? -120 : 0) -
         (low ? 65 : 0)
       : -200
-    return { id, n, low, note, link, label, rank }
+    return { id, n, low, note, link, links, label, rank }
   }
   const exclusive = [
     ['3033', '3036', '6694', '3071', '3302'],
@@ -304,13 +371,15 @@ const Engine = (() => {
     ['3074', '3748', '6698', '6631'],
     ['3156', '3053', '6673'],
     ['3003', '3004', '3119'],
+    requirements['1996'],
   ]
   function conflicts(id, owned, picked = []) {
     return exclusive.some(
       (set) =>
         set.includes(id) &&
         owned.some((k) => k !== id && set.includes(k)) &&
-        !(picked.includes('2141') && set.includes('3074')),
+        !(picked.includes('2141') && requirements['2141'].includes(id) &&
+          !owned.includes('6631') && set.includes('3074')),
     )
   }
   const issues = {
@@ -325,34 +394,138 @@ const Engine = (() => {
     ],
     hp: ['前排血厚', '持续作战时考虑按生命值造成伤害的装备。', ['3153', '6653']],
   }
-  function alternatives(h, picked, owned, flags) {
-    const out = new Map()
-    function add(id, reason) {
-      if (owned.includes(id) || !I[id] || conflicts(id, owned, picked)) return
-      const n = h.gear[id] || 0
-      if (!out.has(id)) out.set(id, { id, n, reasons: [] })
-      out.get(id).reasons.push(reason)
-    }
-    for (const id of picked) for (const i of requirements[id] || []) add(i, A[id].name)
-    if (picked.includes('3081') && !owned.length) for (const x of h.fate) add(x.item, '命运首件')
-    const common = (ids) =>
-      [...ids]
-        .filter((id) => !owned.includes(id) && !conflicts(id, owned, picked))
-        .sort((a, b) => (h.gear[b] || 0) - (h.gear[a] || 0))
-    for (const f of flags) {
-      for (const i of common(issues[f][2]).slice(0, 2)) add(i, issues[f][0])
-    }
-    if (picked.includes('1092') && profile[h.id].ap) add('6653', '易损 · 灼烧')
-    if (picked.includes('1029')) add(profile[h.id].ap ? '3115' : '3153', '虚幻武器 · 攻击特效')
-    for (const i of common(Object.keys(h.gear))
-      .filter((i) => h.gear[i] >= 3000)
-      .slice(0, 14))
-      add(i, '常见成装')
-    return [...out.values()].slice(
-      0,
-      Math.max(8, [...out.values()].filter((x) => x.reasons.some((r) => r !== '常见成装')).length),
-    )
+  // Direct upgrades have priority over soft stat matches. Only use supported hero samples
+  // for soft matches; empty sample entries are allowed for explicit item requirements.
+  const patterns = [
+    ['1007 2157 3058', 'Damage', '攻击力'],
+    ['1022 1058 1079 1081 1087 1225 1322 1328 2009 2010 2096 3058 3085 3131', 'OnHit', '攻击特效'],
+    ['1036 1051 1074 1181 2016 3016 3129', 'AttackSpeed', '提高普攻频率'],
+    ['1047 1077 1080 1328 2010 3018', 'CriticalStrike', '暴击'],
+    ['1004 1067 1098 1113 1373 2073 2100 3060', 'AbilityHaste', '技能急速'],
+    ['1030 1097 1129 1390 3059 3094', 'SpellDamage', '法强'],
+    ['1001 1013 1041 1181 1353 1375 2102 2139 3063 3134', 'Health', '叠生命'],
+    ['1056 1311 3051 3059', 'Mana', '叠法力'],
+    ['1026 1081 1098 1195 1305 1373 2026', 'NonbootsMovement', '移速'],
+    ['1005 1037 1076 1095 1118 1141 2004 2104 2144 3025 3149 3163', 'HealAndShieldPower', '治疗和护盾'],
+    ['1324 2138 3264', 'SpellBlock', '魔抗'],
+    ['1324 2138 3265', 'Armor', '护甲'],
+    ['1044', 'Slow', '减速'],
+    ['1015', 'LifeSteal', '生命偷取'],
+    ['1002', 'Active', '装备急速'],
+  ]
+  const anyOf = new Set(['1319', '1996'])
+  const heals = ['3107', '3222', '3504', '6616', '6617', '6620', '6621']
+  const objectives = {
+    1152: '尽早叠满心之钢任务',
+    1156: '补齐帽子和沙漏，合成巫师帽',
+    1318: '更频繁地使用凝滞',
+    1319: '用献祭命中敌人赚金币',
+    1320: '提高处决门槛，处决赚金币',
+    1336: '无尽成装后，暴击可追加伤害',
+    1361: '集齐两件，合成虚空献祭',
+    1379: '强化普攻治疗效果',
+    1996: '咒刃附带额外伤害与回复',
+    2141: '集齐三件，合成终极九头蛇',
+    2157: '延后结算伤害，击杀可回血',
+    3150: '引爆时可波及附近敌人',
   }
+  const questItems = { 1156: '沃格勒特的巫师帽', 1361: '虚空献祭', 2141: '终极九头蛇' }
+  function nextItems(h, picked, owned, flags, completed = []) {
+    const choices = [...new Set(picked)].filter((id) => A[id])
+    const have = [...new Set(owned)].filter((id) => I[id])
+    const rewards = [...new Set(completed)].filter((id) => Object.hasOwn(questItems, id))
+    const merged = rewards.flatMap((id) => requirements[id])
+    const pool = new Map()
+    const routes = h.builds
+      .map((row) => ({ ...row, match: row.items.filter((i) => have.includes(i)).length }))
+      .sort((a, b) => b.match - a.match)
+    const core = routes[0]?.items || []
+    const use = (id) => h.gear[id] || 0
+    const common = (ids) => [...new Set(ids)].filter((i) => I[i]).sort((a, b) => use(b) - use(a))
+    const allowed = (i, bag) =>
+      I[i] && !bag.includes(i) && !merged.includes(i) && !conflicts(i, bag, choices) &&
+      !(choices.includes('1004') && ['3118', '6696'].includes(i)) &&
+      !(choices.includes('1134') && i === '3085') &&
+      !(rewards.includes('2141') && i === '6631')
+    function offer(i, source, weight, reason, pick = '') {
+      if (!allowed(i, have)) return
+      if (!pool.has(i)) pool.set(i, { id: i, n: use(i), factors: new Map() })
+      const row = pool.get(i)
+      if ((row.factors.get(source)?.weight ?? -1) < weight)
+        row.factors.set(source, { source, weight, reason, pick })
+    }
+    // Common builds are only a starting point. Once one item matches a route,
+    // prefer finishing that sequence over starting an unrelated one.
+    core.forEach((i, pos) => offer(i, 'base', 49 - pos * 8, '常用路线'))
+    const usual = common(Object.keys(h.gear)).filter((i) => use(i) >= 3000)
+    usual.slice(0, 18).forEach((i, pos) => offer(i, 'base', 20 - pos, '常见成装'))
+    const forHero = common([...usual.filter((i) => use(i) >= h.equipped * .01), ...core])
+    const convertible = choices.includes('2018') || choices.includes('3018')
+    for (const id of choices) {
+      const title = A[id].name
+      const key = 'pick/' + id
+      const required = requirements[id] || []
+      if (!(anyOf.has(id) && required.some((i) => have.includes(i)))) {
+        const order = common(required)
+        for (const i of order) offer(i, key, 220, title, id)
+      }
+      if (id === '3081' && !have.length && !rewards.length)
+        h.fate.forEach(({ item }, pos) => offer(item, key, 160 - pos * 18, '命运首件', id))
+      if (id === '1029')
+        offer(profile[h.id].ap ? '3115' : '3153', key, 106, title + ' · 攻击特效', id)
+      if (id === '1092' && profile[h.id].ap)
+        for (const i of ['6653', '2503']) offer(i, key, i === '6653' ? 100 : 66, title + ' · 灼烧', id)
+      if (has('1048 3123', id) && (profile[h.id].ad || core.includes('3031')))
+        offer('3031', key, 84, title + ' · 暴击伤害', id)
+      if (id === '1056' || id === '1311')
+        for (const i of common(['3003', '3004', '3119']).filter((i) => forHero.includes(i)).slice(0, 1))
+          offer(i, key, 75, title + ' · 法力', id)
+      if (has('1015 1020 1067 1138 1332 2043 2073 2077 2132 3131', id) && forHero.includes('3065'))
+        offer('3065', key, 64, title + ' · 自身回复', id)
+      if (has('1071 1115 1170 3052', id) && !choices.includes('1134') && forHero.includes('3094'))
+        offer('3094', key, 58, title + ' · 射程', id)
+      for (const [ids, tag, hint] of patterns) {
+        if (!has(ids, id) || (convertible && ['OnHit', 'AttackSpeed'].includes(tag))) continue
+        const matching = forHero.filter((i) =>
+          (tag === 'HealAndShieldPower' ? heals.includes(i) : I[i].tags.includes(tag)) && allowed(i, have))
+        matching.slice(0, 3).forEach((i, pos) => offer(i, key, 48 - pos * 9, title + ' · ' + hint, id))
+      }
+    }
+    for (const f of new Set(flags)) {
+      if (!issues[f]) continue
+      const [name, , ids] = issues[f]
+      const plausible = common(ids).filter((i) => allowed(i, have) && use(i) > 0)
+      plausible.slice(0, 2).forEach((i, pos) =>
+        offer(i, 'issue/' + f, forHero.includes(i) ? 30 - 7 * pos : 5, name))
+    }
+    const ranked = [...pool.values()].map(({ id, n, factors }) => {
+      const factorsByWeight = [...factors.values()].sort((a, b) => b.weight - a.weight)
+      const required = factorsByWeight[0].weight >= 220
+      const effects = factorsByWeight.filter((x) => x.pick)
+      const counters = factorsByWeight.filter((x) => x.source.startsWith('issue/'))
+      const related = [...effects, ...counters]
+      const reasons = (related.length ? related : factorsByWeight).map((x) => x.reason)
+      // Bound stacked soft bonuses: a named upgrade must always outrank a stat match.
+      const bonus = effects.reduce((n, x) => n + x.weight, 0)
+      const score = (required ? 300 : Math.min(175, bonus)) +
+        Math.min(60, counters.reduce((n, x) => n + x.weight, 0)) + (factors.get('base')?.weight ?? 0)
+      const why = objectives[effects[0]?.pick] || reasons[0]
+      return { id, n, score, reasons, picks: effects.map((x) => x.pick), required, reason: reasons[0], why }
+    }).sort((a, b) => b.score - a.score || b.n - a.n)
+    const next = []
+    const bag = [...have]
+    for (const row of ranked) {
+      if (bag.length + rewards.length >= 6 || next.length >= 2) break
+      if (!allowed(row.id, bag)) continue
+      if (row.picks.length && row.picks.every((id) =>
+        anyOf.has(id) && requirements[id].some((i) => bag.includes(i)))) continue
+      if (row.picks.includes('3081') && bag.length && row.picks.length === 1) continue
+      next.push(row)
+      bag.push(row.id)
+    }
+    return { next, alternatives: ranked.slice(0, Math.max(8, ranked.filter((r) => r.required).length)) }
+  }
+  const alternatives = (h, picked, owned, flags) => nextItems(h, picked, owned, flags).alternatives
   return {
     paths,
     natural,
@@ -370,6 +543,8 @@ const Engine = (() => {
     advice,
     requirements,
     issues,
+    nextItems,
+    questItems,
     alternatives,
   }
 })()

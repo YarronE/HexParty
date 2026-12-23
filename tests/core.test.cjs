@@ -42,6 +42,11 @@ test('normal data-v29 sample counts, no augment outcomes', () => {
   }
   for (const id of Object.keys(I)) strict.ok(ICONS['i' + id])
 })
+test('all descriptions preserve the full source line including skill letters and spaces', () => {
+  const lines = fs.readFileSync('tools/effects.txt', 'utf8').trim().split(/\r?\n/)
+  const catalog = Object.values(A).map((a) => a.id + ' ' + a.text)
+  strict.deepEqual(catalog.sort(), lines.sort())
+})
 test('all heroes: finite recommendations, availability, alternatives and team limits', () => {
   for (const h of heroes) {
     strict.ok(E.paths[E.natural(h)])

@@ -4,6 +4,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
+    node --test tests/*.test.cjs
+    if ($LASTEXITCODE -ne 0) { throw 'Recommendation and scoring tests failed' }
     & "$PSScriptRoot/prepare-desktop.ps1"
     $project = 'desktop/HexParty.Desktop.csproj'
     $version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version

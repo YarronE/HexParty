@@ -12,12 +12,14 @@ internal sealed partial class MainWindow : Form
     private readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(5, 13, 22) };
     private CoreWebView2 Browser => web.CoreWebView2;
     private readonly System.Windows.Forms.Timer ticker = new() { Interval = 95 };
-    private readonly GlassPanel[] panels = Enumerable.Range(0, 4).Select(i => new GlassPanel(i)).ToArray();
+    private readonly GlassPanel[] panels = Enumerable.Range(0, 5).Select(i => new GlassPanel(i)).ToArray();
     private readonly bool smoke;
     private int frame, epoch;
-    private long activeRound = -1;
+    private long activeRound = -1, activeOffer, usedOffer = -1;
+    private string[] lastOffer = [];
     private GameWindow? lastWindow;
     private bool ready, sample, reroll, overlay = true, paused, closing, hotkey = true;
+    private bool autoRecord = true;
     private CancellationTokenSource? lifetime;
     private Vision? vision;
     private Hud? hud;
@@ -140,23 +142,44 @@ internal sealed partial class MainWindow : Form
         if (!closing) Browser.PostWebMessageAsJson(JsonSerializer.Serialize(message, Assets.Json));
     }
 
-    private void Settings() => Post(new { kind = "settings", paused, overlay, hotkey, unavailable = unavailable.Order().ToArray() });
+    private void Settings() => Post(new { kind = "settings", paused, overlay, autoRecord, hotkey, unavailable = unavailable.Order().ToArray() });
 
     private void Deliver(Update message)
     {
-        if (closing || message.Preview != sample) return;
+        if (closing || message.Preview != sample ||
+            message.Kind == "report" && activeRound >= 0 && message.Round != activeRound) return;
         if (message.Kind is "status" or "draft" or "report") activeRound = -1;
         if (message.Kind is "start" or "live") activeRound = message.Round;
-        if (message.Kind == "cards" && !sample && message.Round != activeRound) return;
+        if (message.Kind is "cards" or "chosen" or "vision" &&
+            (message.Round != activeRound || !sample && (vision == null || message.Lease != vision.Revision ||
+             !vision.Active && message.Cards is { Length: > 0 }))) return;
         if (message.Kind is "status" or "draft" or "report" or "start")
         {
-            offered = [];
+            offered = lastOffer = [];
+            usedOffer = -1;
+            activeOffer = 0;
+            hud = null;
+            HidePanels();
+        }
+        if (message.Kind == "chosen")
+        {
+            if (message.Slot < 0 || message.Slot >= lastOffer.Length || message.Offer != activeOffer || usedOffer == message.Offer ||
+                message.Cards is not { Length: 3 or 4 } chosen || !chosen.SequenceEqual(lastOffer)) return;
+            usedOffer = message.Offer;
+            lastOffer = offered = [];
             hud = null;
             HidePanels();
         }
         if (message.Kind == "cards")
         {
-            offered = message.Cards ?? [];
+            if (message.Offer < activeOffer || message.Cards is not { Length: 0 or 3 or 4 } cards) return;
+            if (cards.Length > 0)
+            {
+                if (cards.Distinct().Count() != cards.Length || cards.Any(id => !Catalog.Cards.ContainsKey(id))) return;
+                lastOffer = cards;
+                activeOffer = message.Offer;
+            }
+            offered = cards;
             if (hud != null) hud = hud with { Cards = [] };
             foreach (var panel in panels.Skip(1)) panel.Hide();
         }
@@ -179,6 +202,7 @@ internal sealed partial class MainWindow : Form
             catch (InvalidOperationException) { }
         }
         var scanner = vision = new Vision(Dispatch);
+        scanner.SetRecording(autoRecord);
         var monitor = new GameMonitor(Dispatch, scanner.SetActive);
         async Task Poll()
         {
@@ -219,9 +243,11 @@ internal sealed partial class MainWindow : Form
         activeRound = -1;
         lastWindow = null;
         hud = null;
-        offered = [];
+        offered = lastOffer = [];
+        activeOffer = 0;
+        usedOffer = -1;
         HidePanels();
-        BindKeys(false, false);
+        BindKeys(false, 0);
     }
 
     private void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -249,24 +275,41 @@ internal sealed partial class MainWindow : Form
                     if (!paused) StartMonitor();
                     break;
                 case "toggle": Toggle(); break;
+                case "record" when !sample:
+                    autoRecord = !autoRecord;
+                    vision?.SetRecording(autoRecord);
+                    if (vision != null && activeRound >= 0)
+                        Deliver(new("cards", Cards: [], Round: activeRound, Offer: activeOffer, Lease: vision.Revision));
+                    Settings();
+                    break;
                 case "preview" when !sample:
                     StopMonitor();
                     sample = true;
                     reroll = false;
+                    demoStage = 0;
+                    demoTracker.Reset();
                     Post(new { kind = "demoStart" });
                     Deliver(Sample.Draft());
                     break;
-                case "play" when sample:
+                case "watch" when sample && !watching && activeRound < 0:
+                    _ = WatchDemo();
+                    break;
+                case "play" when sample && !watching:
                     Deliver(Sample.Play());
                     _ = DemoHand(false);
                     break;
-                case "reroll" when sample:
+                case "reroll" when sample && !watching && offered.Length >= 3:
                     reroll = !reroll;
-                    _ = DemoHand(reroll);
+                    _ = DemoHand(reroll, true);
                     break;
-                case "finish" when sample: demoRequest++; Deliver(Sample.End()); break;
+                case "take" when sample && !watching && offered.Length >= 3 && payload.Metric("frame") == frame:
+                    if (payload.Metric("slot") is int slot and >= 0 && slot < offered.Length) _ = DemoChoice(slot);
+                    break;
+                case "finish" when sample && !watching: demoRequest++; Deliver(Sample.End()); break;
                 case "exit" when sample:
                     demoRequest++;
+                    walkthrough++;
+                    watching = false;
                     sample = false;
                     hud = null;
                     offered = [];
@@ -277,10 +320,10 @@ internal sealed partial class MainWindow : Form
                 case "hud" when payload.Metric("frame") == frame:
                     var model = payload.Prop("hud").Deserialize<Hud>(Assets.Json);
                     if (model == null || !model.Valid()) return;
-                    if (model.Cards.Length == 3 && !model.Cards.Select(c => c.Title)
+                    if (model.Cards.Length >= 3 && !model.Cards.Select(c => c.Title)
                         .SequenceEqual(offered.Select(id => Catalog.Cards[id]))) return;
                     hud = model;
-                    if (sample && model.Cards.Length == 3)
+                    if (sample && model.Cards.Length >= 3)
                     {
                         using var preview = OverlayArt.Preview(model);
                         using var bytes = new MemoryStream();
@@ -298,20 +341,32 @@ internal sealed partial class MainWindow : Form
             IOException or InvalidDataException or UnauthorizedAccessException or FormatException)
         {
             rejected++;
-            if (smoke) Console.Error.WriteLine(ex.GetType().Name);
+            if (smoke) Console.Error.WriteLine(ex);
         }
     }
 
-    private int demoRequest;
+    private int demoRequest, demoStage, walkthrough;
+    private bool watching;
+    private long demoTime;
     private bool demoRecognized;
+    private readonly HandTracker demoTracker = new();
 
-    private async Task DemoHand(bool redraw)
+    private void DemoEvent(Update? change)
+    {
+        if (change != null) Deliver(change with { Preview = true });
+    }
+
+    private async Task DemoHand(bool redraw, bool clickedReroll = false)
     {
         var request = ++demoRequest;
         demoRecognized = false;
-        Deliver(new("cards", Cards: [], Preview: true));
+        if (clickedReroll)
+        {
+            DemoEvent(demoTracker.Button(true, Hit.Reroll, demoTime += 30));
+            DemoEvent(demoTracker.Button(false, Hit.Reroll, demoTime += 50));
+        }
         Post(new { kind = "vision", status = "正在自检本机文字识别…", preview = true });
-        var expected = Sample.Cards(redraw);
+        var expected = Sample.Deck(demoStage, redraw);
         bool passed;
         try
         {
@@ -319,18 +374,92 @@ internal sealed partial class MainWindow : Form
             {
                 using var reader = new CardReader();
                 var names = expected.Select(x => Catalog.Cards[x]).ToArray();
-                var stable = new StableCards();
-                string[] confirmed = [];
                 for (int i = 0; i < 2; i++)
-                    confirmed = stable.Check(SelfTest.Recognize(reader, SelfTest.DrawTitles(new(1920, 1080), names)));
-                return confirmed.SequenceEqual(expected);
+                    if (!SelfTest.Recognize(reader, SelfTest.DrawTitles(new(1920, 1080), names)).SequenceEqual(expected))
+                        return false;
+                return true;
             });
         }
         catch (Exception) { passed = false; }
         if (closing || !sample || request != demoRequest) return;
         demoRecognized = passed;
-        Deliver(new("cards", Cards: expected, Preview: true));
+        demoTime += 1100;
+        DemoEvent(demoTracker.Observe(new(expected, false), demoTime));
+        DemoEvent(demoTracker.Observe(new(expected, false), demoTime += 95));
+        DemoEvent(demoTracker.Button(false, Hit.Outside, demoTime += 10));
         Post(new { kind = "vision", status = passed ? "本机识别自检通过" : "识别自检未通过，正在使用预设示例", preview = true });
+    }
+
+    // The preview injects observations into the tracker, never into Windows or the game.
+    private async Task DemoChoice(int slot)
+    {
+        var request = ++demoRequest;
+        DemoEvent(demoTracker.Button(true, (Hit)slot, demoTime += 40));
+        DemoEvent(demoTracker.Button(false, (Hit)slot, demoTime += 65));
+        for (int n = 0; n < 3; n++)
+        {
+            if (n > 0) await Task.Delay(200);
+            if (closing || !sample || request != demoRequest) return;
+            DemoEvent(demoTracker.Observe(new([], true), demoTime += 200));
+        }
+        demoStage++;
+        if (demoStage >= 4) return;
+        await Task.Delay(650);
+        if (closing || !sample || request != demoRequest) return;
+        reroll = false;
+        await DemoHand(false);
+    }
+
+    // A scripted, self-contained replay. Never drive Windows input or consult a live client.
+    private async Task WatchDemo()
+    {
+        var run = ++walkthrough;
+        watching = true;
+        bool Valid() => !closing && sample && run == walkthrough;
+        Task Hold() => Task.Delay(smoke ? 280 : 2450);
+        void Label(string text) => Post(new { kind = "watch", status = text, preview = true });
+        try
+        {
+            Label("先看三张黄金强化");
+            Deliver(Sample.Play());
+            await DemoHand(false);
+            if (!Valid()) return;
+            await Hold();
+            if (!Valid()) return;
+            Label("重掷中间一张，两侧保留");
+            await DemoHand(true, true);
+            if (!Valid()) return;
+            await Hold();
+            if (!Valid()) return;
+            Label("选中无尽升级，下一轮看暴击联动");
+            await DemoChoice(1);
+            if (!Valid()) return;
+            await Hold();
+            if (!Valid()) return;
+            Label("选中双发快射，买完无尽后看攻击特效");
+            await DemoChoice(0);
+            if (!Valid()) return;
+            Deliver(Sample.Play() with { Kind = "live", Items = ["6676", "3031"] });
+            await Hold();
+            if (!Valid()) return;
+            Label("两件成装已买，推荐随已选强化更新");
+            Post(new { kind = "watchItems", preview = true });
+            await Hold();
+            if (Valid()) Deliver(Sample.End());
+        }
+        catch (Exception ex)
+        {
+            if (smoke) Console.Error.WriteLine(ex);
+            if (Valid()) Post(new { kind = "vision", status = "演示中断，请退出后重试", preview = true });
+        }
+        finally
+        {
+            if (Valid())
+            {
+                watching = false;
+                Label("");
+            }
+        }
     }
 
     private byte[]? testPoster;
@@ -358,11 +487,11 @@ internal sealed partial class MainWindow : Form
         Settings();
     }
 
-    private void BindKeys(bool active, bool cards)
+    private void BindKeys(bool active, int count)
     {
-        for (var i = 0; i <= 3; i++)
+        for (var i = 0; i <= 4; i++)
         {
-            var wanted = active && (i == 0 || cards);
+            var wanted = active && i <= count;
             if (wanted == tried.Contains(i)) continue;
             if (!wanted)
             {
@@ -389,10 +518,11 @@ internal sealed partial class MainWindow : Form
         {
             var id = m.WParam.ToInt32() - 1;
             if (id == 0) Toggle();
-            if (id is >= 1 and <= 3 && offered.Length == 3 && hud?.Cards.Length == 3)
+            if (id >= 1 && id <= offered.Length && hud?.Cards.Length == offered.Length)
             {
-                Post(new { kind = "remember", index = id - 1 });
-                offered = [];
+                usedOffer = activeOffer;
+                Post(new { kind = "remember", index = id - 1, round = activeRound, offer = activeOffer });
+                offered = lastOffer = [];
                 hud = hud with { Cards = [] };
             }
             return;
@@ -414,11 +544,11 @@ internal sealed partial class MainWindow : Form
             {
                 vision?.ForgetHand();
                 if (offered.Length != 0 && activeRound >= 0)
-                    Deliver(new("cards", Cards: [], Round: activeRound));
+                    Deliver(new("cards", Cards: [], Round: activeRound, Lease: vision?.Revision ?? 0, Offer: activeOffer));
             }
             lastWindow = front;
         }
-        BindKeys(front != null, overlay && hud?.Cards.Length == 3);
+        BindKeys(front != null, overlay ? hud?.Cards.Length ?? 0 : 0);
         if (front == null || !overlay || hud == null)
         {
             HidePanels();
@@ -426,7 +556,7 @@ internal sealed partial class MainWindow : Form
         }
         for (var i = 0; i < panels.Length; i++)
         {
-            if (i == 0 || hud.Cards.Length == 3) panels[i].Present(front.Value.Area, hud);
+            if (OverlayArt.CanShow(front.Value.Area.Size, i, hud.Cards.Length)) panels[i].Present(front.Value.Area, hud);
             else if (panels[i].Visible) panels[i].Hide();
         }
     }

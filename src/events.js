@@ -8,11 +8,13 @@ function toggle(xs, id) {
   else xs.push(id)
 }
 function addOwned(id) {
-  if (!s.own.includes(id) && s.own.length >= 6) return tell('已记录六件装备，先移除一件。')
+  if (!s.own.includes(id) && s.own.length + s.completed.length >= 6) return tell('已记录六件装备，先移除一件。')
   toggle(s.own, id)
 }
 function addPicked(id) {
-  if (s.picks.length >= 6 || s.picks.includes(id)) return tell('最多记录六个不同的强化。')
+  if (s.picks.includes(id)) return
+  if (id === '12317') s.picks = []
+  if (s.picks.length >= 6) return tell('已记满六项，点图标可移除旧记录。')
   s.picks.push(id)
   s.offer = []
   s.filter = ''
@@ -96,9 +98,9 @@ async function act(action) {
       remove(s.offer, v)
       break
     case 'compare':
-      if (!s.offer.includes(v) && s.offer.length < 3) s.offer.push(v)
-      if (s.offer.length === 3) top = true
-      else tell('已加入 ' + A[v].name + ' · ' + s.offer.length + '/3')
+      if (!s.offer.includes(v) && s.offer.length < 4) s.offer.push(v)
+      if (s.offer.length >= 3) top = true
+      else tell('已加入 ' + A[v].name + ' · ' + s.offer.length + '/4')
       break
     case 'unpick':
       remove(s.picks, v)
@@ -256,6 +258,7 @@ async function act(action) {
         style: 'auto',
         offer: [],
         picks: [],
+        completed: [],
         own: [],
         flags: [],
         locked: [],

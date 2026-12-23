@@ -49,32 +49,76 @@ internal static class WindowLocator
         return SystemInformation.VirtualScreen.Contains(area) ? new(hwnd, area) : null;
     }
 
-    public static string[] ReadTitles(GameWindow window, CardReader reader)
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int button);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
+    internal static bool StillForeground(GameWindow game) => GetForegroundWindow() == game.Handle && !IsIconic(game.Handle);
+
+    // Sample only the physical primary mouse button while this game's recognized offer is visible.
+    // Do not hook input. Resolve a point only on an edge, immediately reducing it to a slot.
+    internal static Update? PollButton(GameWindow game, HandTracker tracker)
     {
-        var slots = new List<Bitmap>();
-        try
+        if (!tracker.NeedsButton || !StillForeground(game)) return null;
+        bool down = GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) < 0; // SM_SWAPBUTTON, VK_RBUTTON/VK_LBUTTON
+        Hit hit = Hit.Outside;
+        if (tracker.NeedsPosition && tracker.WasDown is bool previous && previous != down && GetCursorPos(out var point) &&
+            Foreground() == game) hit = CardLayout.At(game.Area, point, tracker.Slots);
+        return tracker.Button(down, hit, Environment.TickCount64);
+    }
+
+    public static HandReading ReadTitles(GameWindow window, CardReader reader, int activeSlots)
+    {
+        Bitmap? Copy(Rectangle box)
         {
-            for (int i = 0; i < 3; i++)
+            box.Offset(window.Area.Location);
+            if (!window.Area.Contains(box) || GetForegroundWindow() != window.Handle) return null;
+            var slot = new Bitmap(box.Width, box.Height, PixelFormat.Format32bppArgb);
+            try
             {
-                var box = CardReader.Region(window.Area.Size, i);
-                box.Offset(window.Area.Location);
-                if (!window.Area.Contains(box) || GetForegroundWindow() != window.Handle) return [];
-                var slot = new Bitmap(box.Width, box.Height, PixelFormat.Format32bppArgb);
-                slots.Add(slot);
                 using var g = Graphics.FromImage(slot);
                 g.CopyFromScreen(box.Location, Point.Empty, box.Size, CopyPixelOperation.SourceCopy);
+                return slot;
             }
-            return Foreground() == window ? reader.Scan(slots.ToArray()) : [];
+            catch { slot.Dispose(); throw; }
         }
-        finally { foreach (var slot in slots) slot.Dispose(); }
+        var result = reader.FromWindow(window.Area.Size, activeSlots, Copy);
+        return Foreground() == window ? result : HandReading.Unclear;
     }
 }
 
-// A vision lease expires if the client stalls, even when the game window remains visible.
-internal sealed class Vision(Action<Update> send)
+// The test feed supplies generated frames and synthetic button transitions without
+// activating a window, moving the cursor, or touching a running client.
+internal interface IHandSource
 {
+    GameWindow? Foreground();
+    bool Current(GameWindow window);
+    HandReading Read(GameWindow window, CardReader reader, int activeSlots);
+    Update? Poll(GameWindow window, HandTracker hand);
+}
+
+internal sealed class GameScreen : IHandSource
+{
+    public GameWindow? Foreground() => WindowLocator.Foreground();
+    public bool Current(GameWindow window) => WindowLocator.StillForeground(window);
+    public HandReading Read(GameWindow window, CardReader reader, int activeSlots) => WindowLocator.ReadTitles(window, reader, activeSlots);
+    public Update? Poll(GameWindow window, HandTracker hand) => WindowLocator.PollButton(window, hand);
+}
+
+// A vision lease expires if the client stalls, even when the game window remains visible.
+internal sealed class Vision(Action<Update> send, IHandSource? source = null)
+{
+    private readonly IHandSource screen = source ?? new GameScreen();
     private long deadline, generation, revision;
+    private volatile bool autoRecord = true;
+    public void SetRecording(bool enabled)
+    {
+        if (autoRecord == enabled) return;
+        autoRecord = enabled;
+        ForgetHand();
+    }
     public bool Active => Interlocked.Read(ref deadline) > Environment.TickCount64;
+    public long Revision => Interlocked.Read(ref revision);
     public void ForgetHand() => Interlocked.Increment(ref revision);
     public void SetActive(bool active, long game)
     {
@@ -86,8 +130,7 @@ internal sealed class Vision(Action<Update> send)
     public async Task Run(CancellationToken token)
     {
         CardReader? reader = null;
-        var filter = new StableCards();
-        string[] shown = [];
+        var hand = new HandTracker();
         long before = -1;
         bool error = false;
         GameWindow? previous = null;
@@ -95,37 +138,85 @@ internal sealed class Vision(Action<Update> send)
         {
             while (!token.IsCancellationRequested)
             {
-                var game = Interlocked.Read(ref generation);
-                var lease = Interlocked.Read(ref revision);
-                var window = Active ? WindowLocator.Foreground() : null;
-                if (window != previous || lease != before) filter.Check([]);
-                var cards = Array.Empty<string>();
+                long lease = Revision, game = Interlocked.Read(ref generation);
+                var window = Active ? screen.Foreground() : null;
+                if (window != previous || lease != before)
+                {
+                    if (hand.Visible) send(new("cards", Cards: [], Round: game, Lease: lease, Offer: hand.Number));
+                    hand.Reset();
+                    reader?.ClearCache();
+                    previous = window;
+                    before = lease;
+                }
+                if (window is not { } target)
+                {
+                    await Task.Delay(260, token);
+                    continue;
+                }
+                bool Current() => !token.IsCancellationRequested && lease == Revision &&
+                    game == Interlocked.Read(ref generation) && Active && screen.Current(target);
+                void Poll()
+                {
+                    if (autoRecord && hand.NeedsButton && Current()) Publish(screen.Poll(target, hand));
+                }
+                void Clear()
+                {
+                    if (hand.Visible) send(new("cards", Cards: [], Round: game, Lease: lease, Offer: hand.Number));
+                    hand.Reset();
+                    previous = null;
+                }
+                void Publish(Update? change)
+                {
+                    if (change != null && Current()) send(change with { Round = game, Lease = lease });
+                }
                 try
                 {
-                    if (window is { } target)
+                    reader ??= new CardReader();
+                    if (!Current() || screen.Foreground() != target) { Clear(); continue; }
+                    // Keep sampling short clicks even during CPU inference. The reader always has
+                    // exactly one outstanding read and is never disposed before that read has finished.
+                    var start = Environment.TickCount64;
+                    int slots = hand.Slots;
+                    var capture = Task.Run(() => Current() ? screen.Read(target, reader, slots) : HandReading.Unclear);
+                    bool lost = false;
+                    try
                     {
-                        reader ??= new CardReader();
-                        if (!token.IsCancellationRequested && Active && WindowLocator.Foreground() == window)
-                            cards = WindowLocator.ReadTitles(target, reader);
-                        error = false;
+                        while (!capture.IsCompleted && hand.Watching)
+                        {
+                            await Task.WhenAny(capture, Task.Delay(12));
+                            if (!Current()) { lost = true; break; }
+                            Poll();
+                        }
                     }
+                    finally { await capture; }
+                    if (lost || !Current() || screen.Foreground() != target)
+                    {
+                        Clear();
+                        continue;
+                    }
+                    var reading = await capture;
+                    Publish(hand.Observe(reading, Environment.TickCount64, start));
+                    if (error) send(new("vision", Status: "", Round: game, Lease: lease));
+                    error = false;
+                    int interval = hand.Watching ? 95 : reading.Cards.Length >= 3 ? 75 : 205;
+                    long until = Math.Max(start + interval, Environment.TickCount64 + 8);
+                    while (Current())
+                    {
+                        Poll();
+                        var left = until - Environment.TickCount64;
+                        if (left <= 0) break;
+                        await Task.Delay((int)Math.Min(left, hand.Watching && autoRecord ? 12 : interval), token);
+                    }
+                    if (!Current()) Clear();
                 }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception)
                 {
-                    if (!error) send(new("vision", Status: "识别不可用 · 可手动比较"));
+                    Clear();
+                    if (!error) Publish(new("vision", Status: "识别不可用 · 可手动比较"));
                     error = true;
+                    await Task.Delay(3000, token);
                 }
-                token.ThrowIfCancellationRequested();
-                previous = window;
-                before = lease;
-                if (lease != Interlocked.Read(ref revision) || !Active || window != WindowLocator.Foreground()) cards = [];
-                var current = filter.Check(cards);
-                if (!shown.SequenceEqual(current))
-                {
-                    shown = current;
-                    send(new("cards", Cards: current, Round: game));
-                }
-                await Task.Delay(error ? 3000 : window == null ? 420 : cards.Length == 3 ? 190 : 320, token);
             }
         }
         finally { reader?.Dispose(); }

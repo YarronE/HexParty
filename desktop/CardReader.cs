@@ -41,7 +41,7 @@ internal sealed class StableCards
     private string[] last = [];
     public string[] Check(string[] next)
     {
-        if (next.Length != 3 || next.Any(id => !Catalog.Cards.ContainsKey(id)) || next.Distinct().Count() != 3)
+        if (next.Length is not (3 or 4) || next.Any(id => !Catalog.Cards.ContainsKey(id)) || next.Distinct().Count() != next.Length)
             next = [];
         var stable = last.SequenceEqual(next);
         last = next;
@@ -69,17 +69,17 @@ internal sealed class CardReader : IDisposable
         alphabet = ["", .. Assets.Text("ppocr_keys_v1.txt").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries), " "];
     }
 
-    public static Rectangle Region(Size screen, int slot)
+    public static Rectangle Region(Size screen, int slot, int count = 3)
     {
         var h = screen.Height;
-        var x = screen.Width / 2 + (int)Math.Round(h * (.006 + (slot - 1) * .342));
+        var x = screen.Width / 2 + (int)Math.Round(h * (.006 + CardLayout.Offset(slot, count)));
         var half = (int)Math.Round(.113 * h);
         return new(x - half, (int)Math.Round(h * .385), half * 2, (int)Math.Round(h * .052));
     }
 
     // Only title crops enter this method. A sparse light-on-dark line near the
     // center of every slot must exist before running neural inference.
-    private static Rectangle? Bounds(Bitmap source, out int fingerprint)
+    private static Rectangle? Bounds(Bitmap source, out int fingerprint, out bool hasScene)
     {
         var width = source.Width;
         var height = source.Height;
@@ -92,17 +92,22 @@ internal sealed class CardReader : IDisposable
         hash.AddBytes(pixels);
         fingerprint = hash.ToHashCode();
         int[] rows = new int[height], cols = new int[width];
-        int ink = 0, dark = 0;
+        int ink = 0, dark = 0, lit = 0, lowest = 766, highest = -1;
         for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
             {
                 var i = y * data.Stride + x * 4;
                 int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
+                int light = b + g + r;
+                if (light > 42) lit++;
+                lowest = Math.Min(light, lowest);
+                highest = Math.Max(light, highest);
                 if ((r + g + b) < 325) dark++;
                 if (r < 118 || g < 110 || b < 76 || r + g + b < 341 || r - g > 80) continue;
                 ink++;
                 rows[y]++;
             }
+        hasScene = lit > width * height / 6 && highest - lowest >= 36;
         if (dark < width * height * .52 || ink < width * height * .006 || ink > width * height * .315) return null;
         var minRow = Math.Max(2, height / 16);
         int top = -1, bottom = -1;
@@ -183,33 +188,67 @@ internal sealed class CardReader : IDisposable
         return new(text.ToString(), count == 0 ? 0 : confidence / count);
     }
 
-    private int[] previous = [];
-    private string[] lastIds = [];
-    private int matches;
-    private long lastRead;
-
-    internal string[] Identify(Bitmap[] slots)
+    // At small sizes the light antialiased strokes of two glyphs can disappear during
+    // scaling. Try higher contrast only after ordinary recognition has failed. Both
+    // polarities must agree on an exact, high-confidence catalog entry.
+    private string? ReadSmallTitle(Bitmap slot, Rectangle bounds)
     {
-        if (slots.Length != 3) return [];
-        var regions = new Rectangle?[3];
-        var prints = new int[3];
-        for (int i = 0; i < 3; i++)
+        var crop = Rectangle.Inflate(bounds, -2, -2);
+        using var enhanced = new Bitmap(crop.Width, crop.Height, PixelFormat.Format32bppArgb);
+        for (int x = 0; x < crop.Width; x++)
+        for (int y = 0; y < crop.Height; y++)
         {
-            regions[i] = Bounds(slots[i], out prints[i]);
-            if (regions[i] == null)
-            {
-                matches = 0;
-                return [];
-            }
+            int value = Math.Clamp(128 + (slot.GetPixel(x + crop.X, y + crop.Y).G - 65) * 4, 0, 255);
+            enhanced.SetPixel(x, y, Color.FromArgb(value, value, value));
         }
-        // Never cache pixels. Only skip repeated inference after two independent
-        // passes on unchanged title crops. Recheck at least once per second.
-        if (!previous.SequenceEqual(prints)) matches = 0;
-        if (matches >= 2 && Environment.TickCount64 - lastRead < 1000) return lastIds;
-        previous = prints;
-        string[] ids = new string[3];
-        for (var i = 0; i < 3; i++)
+        var region = new Rectangle(Point.Empty, enhanced.Size);
+        var positive = Predict(enhanced, region, false);
+        var key = positive.Match();
+        if (key == null || positive.Text.Length != 2 || Catalog.Cards[key] != positive.Text || positive.Confidence < .90f)
+            return null;
+        var negative = Predict(enhanced, region, true);
+        return negative.Text == positive.Text && negative.Confidence >= .90f ? key : null;
+    }
+
+    private sealed record Seen(int Pixels, string Id, int Times, long ReadAt);
+    private readonly Seen?[][] cache = [new Seen?[3], new Seen?[4]];
+    internal void ClearCache() { foreach (var group in cache) Array.Clear(group); }
+
+    internal string[] Identify(Bitmap[] slots) => Identify(slots, out _);
+    private string[] Identify(Bitmap[] slots, out bool disappeared)
+    {
+        disappeared = false;
+        int count = slots.Length;
+        if (count is not (3 or 4)) return [];
+        var recent = cache[count - 3];
+        var regions = new Rectangle?[count];
+        var prints = new int[count];
+        int lines = 0, scenes = 0;
+        for (int i = 0; i < count; i++)
         {
+            regions[i] = Bounds(slots[i], out prints[i], out bool scene);
+            if (regions[i] != null) lines++;
+            if (scene) scenes++;
+        }
+        if (lines != count)
+        {
+            // OCR misses, black frames and one-card rerolls are not a panel exit.
+            disappeared = lines == 0 && scenes == count;
+            Array.Clear(recent);
+            return [];
+        }
+        // Store only fingerprints, never images. A reroll invalidates the replaced slot
+        // immediately. Every title needs two real reads before reuse, then a read each second.
+        string[] ids = new string[count];
+        for (var i = 0; i < count; i++)
+        {
+            var old = recent[i];
+            if (old?.Pixels != prints[i]) old = null;
+            if (old is { Times: >= 2 } && Environment.TickCount64 - old.ReadAt < 1000)
+            {
+                ids[i] = old.Id;
+                continue;
+            }
             var rect = regions[i]!.Value;
             var title = Predict(slots[i], rect, false);
             var id = title.Match();
@@ -225,19 +264,53 @@ internal sealed class CardReader : IDisposable
                     id = Predict(slots[i], adjusted, false).Match() ?? Predict(slots[i], adjusted, true).Match();
                 }
             }
+            if (id == null && slots[i].Height < 46 && rect.Width <= rect.Height * 2.25)
+                id = ReadSmallTitle(slots[i], rect);
             ids[i] = id ?? "";
+            recent[i] = new(prints[i], ids[i], old?.Id == ids[i] ? 2 : 1, Environment.TickCount64);
         }
-        matches = ids.SequenceEqual(lastIds) ? matches + 1 : 1;
-        lastIds = ids;
-        lastRead = Environment.TickCount64;
         return ids;
     }
 
-    public string[] Scan(Bitmap[] slots)
+    // Probe the first narrow title strip before copying the rest of a possible layout.
+    // During confirmation only the layout actually clicked can prove that the offer closed.
+    internal HandReading FromWindow(Size size, int activeSlots, Func<Rectangle, Bitmap?> copy)
     {
-        var ids = Identify(slots);
-        return ids.All(id => id != "") && ids.Distinct().Count() == 3 ? ids : [];
+        HandReading TryLayout(int count)
+        {
+            var parts = new List<Bitmap>(count);
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    var region = Region(size, i, count);
+                    if (!new Rectangle(Point.Empty, size).Contains(region)) return HandReading.Unclear;
+                    var image = copy(region);
+                    if (image == null) return HandReading.Unclear;
+                    parts.Add(image);
+                    if (i == 0 && count != activeSlots && Bounds(image, out _, out _) == null)
+                    {
+                        Array.Clear(cache[count - 3]);
+                        return HandReading.Unclear;
+                    }
+                }
+                return Read(parts.ToArray());
+            }
+            finally { foreach (var part in parts) part.Dispose(); }
+        }
+        int first = activeSlots == 4 ? 4 : 3;
+        var primary = TryLayout(first);
+        if (primary.Cards.Length > 0) return primary;
+        var other = TryLayout(7 - first);
+        return other.Cards.Length > 0 ? other : primary;
     }
+
+    public HandReading Read(Bitmap[] slots)
+    {
+        var ids = Identify(slots, out bool gone);
+        return new(ids.All(id => id != "") && ids.Distinct().Count() == slots.Length ? ids : [], gone);
+    }
+    public string[] Scan(Bitmap[] slots) => Read(slots).Cards;
 
     public void Dispose()
     {
