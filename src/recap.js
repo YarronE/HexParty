@@ -34,8 +34,9 @@ function pasteDialog() {
     'raw',
   )
 }
-const displayName = (r) => (s.anon ? '队友 ' + (r.index + 1) : r.name)
-const heroName = (r) => H[r.hero]?.name || Report.roles[r.role]
+const displayName = (r) =>
+  r.byChampion ? H[r.hero].name + (r.index === 0 ? '（我）' : '') : s.anon ? '队友 ' + (r.index + 1) : r.name
+const heroName = (r) => (r.byChampion ? Report.roles[r.role] : H[r.hero]?.name || Report.roles[r.role])
 function duoText() {
   const { pair, result, teamKills } = s.report
   if (!pair) return ''
@@ -54,13 +55,13 @@ function recapView() {
   return `<div class="sectionTitle"><div class="line"><h1>${s.fun ? '今晚谁在 C' : '单局表现'} · ${s.win}</h1>${s.demo ? '<strong id="demoLabel" class="warn">示例数据</strong>' : ''}</div>
   <div class="line">${btn('edit', '改战绩', 'ghost')}${nav({ fun: '整点活', plain: '正经版' }, s.fun ? 'fun' : 'plain', 'tone')}</div></div>
   <div class="spread options"><span>${result.length} 人 · ${teamKills == null ? '未填全队击杀' : '全队 ' + teamKills + ' 杀'} · 单局娱乐分</span><div class="line">
-  <label><input type="checkbox" id="anon" ${s.anon ? 'checked' : ''}> 隐藏昵称</label>${s.fun ? btn('shuffle', '换一批梗', 'ghost') : ''}${btn('copy', '复制战报', 'ghost')}${btn('png', '保存图片', 'primary')}</div></div>
+  ${result[0]?.byChampion ? '<small>按英雄显示 · 已匿名</small>' : `<label><input type="checkbox" id="anon" ${s.anon ? 'checked' : ''}> 隐藏昵称</label>`}${s.fun ? btn('shuffle', '换一批梗', 'ghost') : ''}${btn('copy', '复制战报', 'ghost')}${btn('png', '保存图片', 'primary')}</div></div>
   ${skipped.length ? `<p class="hint">未计入${skipped.join('、')}。单人、数据不全或合计为零时跳过对应项。</p>` : ''}
   ${s.report.pair ? `<p class="notice">${esc(duoText())}</p>` : ''}
   <div class="reports">${list(ranked, (r) => {
     const [award, desc] = Report.quote(r, s.fun, s.seed)
     return `<article class="panel report"><div class="reportMain">
-    <div class="line">${r.hero ? img('h', r.hero, 'avatar') : mark}<div><b>${esc(displayName(r))}</b><small>${r.hero ? heroName(r) + ' · ' : ''}${Report.roles[r.role]}</small></div></div>
+    <div class="line">${r.hero ? img('h', r.hero, 'avatar') : mark}<div><b>${esc(displayName(r))}</b><small>${r.hero && !r.byChampion ? heroName(r) + ' · ' : ''}${Report.roles[r.role]}</small></div></div>
     <strong class="score">${r.score?.toFixed(1) ?? '—'}</strong>
     <div><b>${r.k} / ${r.d} / ${r.a}</b><small>${r.kp == null ? '参与击杀 ' + r.fight : '参团 ' + pct(r.kp)} · KDA ${r.life.toFixed(2)}</small></div>
     <div class="verdict"><h3>${award}</h3><div>${desc}</div></div></div>

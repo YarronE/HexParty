@@ -1,0 +1,138 @@
+#desktop {
+  position: relative;
+  z-index: 3;
+  background: #071724;
+  border-bottom: 1px solid #213746;
+}
+.hp-tools,
+.hp-teams,
+.hp-actions,
+.hp-status,
+.hp-side,
+.hp-faces {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hp-tools {
+  padding-block: 6px;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #bbcfdf;
+}
+.hp-tools button {
+  font-size: 13px;
+  padding: 4px 11px;
+  min-height: 29px;
+}
+.hp-status {
+  color: #d6e6ed;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hp-status i {
+  background: #66f2cc;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+  box-shadow: 0 0 10px #52ffb65e;
+}
+.hp-status.hp-off i {
+  background: #ffd08b;
+  box-shadow: none;
+}
+.hp-actions {
+  flex-shrink: 0;
+  gap: 6px;
+}
+.hp-switch {
+  color: var(--teal);
+}
+.hp-teams {
+  gap: 0;
+  border-top: 1px solid #233949;
+  padding-block: 10px;
+  font-size: 13px;
+}
+.hp-side {
+  width: 50%;
+}
+.hp-side b {
+  color: var(--teal);
+}
+.hp-side + .hp-side {
+  border-left: 1px solid #334451;
+  padding-left: 18px;
+}
+.hp-side + .hp-side b {
+  color: var(--gold);
+}
+.hp-faces {
+  gap: 6px;
+}
+.hp-faces > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.hp-faces img {
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  border: 1px solid #4a6372;
+  object-fit: cover;
+}
+.hp-self img {
+  border-color: var(--teal);
+}
+.hp-self span {
+  color: var(--teal);
+}
+.hp-plan {
+  color: var(--sub);
+  margin-left: auto;
+  padding-right: 12px;
+}
+.hp-preview {
+  width: 100%;
+  height: auto;
+}
+dialog:has(.hp-preview) {
+  width: min(1140px, 95vw);
+}
+@media (max-width: 1380px) {
+  .hp-faces > span {
+    flex-direction: column;
+    min-width: 55px;
+  }
+}
+@media (max-width: 1170px) {
+  .hp-teams {
+    justify-content: space-around;
+  }
+  .hp-side {
+    justify-content: center;
+  }
+  .hp-plan {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .hp-tools,
+  .hp-teams {
+    flex-wrap: wrap;
+  }
+  .hp-side {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .hp-side + .hp-side {
+    border-left: none;
+    padding-left: 0;
+    margin-top: 8px;
+  }
+  .hp-faces > span {
+    flex-direction: row;
+  }
+}

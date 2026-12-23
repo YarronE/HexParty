@@ -7,3 +7,26 @@
 *.log
 .DS_Store
 Thumbs.db
+# Generated desktop resources and local verification
+**/bin/
+**/obj/
+/desktop/models/
+/desktop/out/
+*.user
+*.pfx
+*.pem
+.env*
+lockfile
+*.har
+*.dmp
+*.png
+*.jpeg
+*.jpg
+*.bmp
+*.zip
+*.mp4
+*.webm
+*.exe
+*.dll
+*.onnx
+*.WebView2/
