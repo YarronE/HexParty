@@ -1,0 +1,9 @@
+/local/
+/dist/
+/node_modules/
+/.cache/
+/ETHAN.md
+/AGENTS.md
+*.log
+.DS_Store
+Thumbs.db
