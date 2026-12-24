@@ -114,27 +114,97 @@ internal static partial class SelfTest
         Console.WriteLine($"PASS generated lobby 576p, 720p, 900p, 1080p, 2/3 cards, current portrait, bench, unknowns and stale frames ({time.ElapsedMilliseconds} ms)");
     }
 
-    private static Bitmap MockBoard(Bitmap sheet)
+    private static Bitmap MockBoard(Bitmap sheet, string[]? cells = null)
     {
+        // Five rows of six slots in the canonical crop. The default example
+        // only fills column one. The full audit also exercises interior edges.
         var panel = new Bitmap(150, 420, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(panel);
         g.Clear(Color.FromArgb(5, 14, 22));
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        string[] ids = ["1048", "1322", "1060", "2010", "1022"];
-        for (int r = 0; r < 5; r++)
+        string[] ids = cells ?? ["1048", "1322", "1060", "2010", "1022"];
+        for (int i = 0; i < ids.Length; i++)
         {
-            var entry = Catalog.Marks[ids[r]];
-            int y = 28 + 76 * r;
-            g.DrawImage(sheet, new Rectangle(30, y, 27, 27), Symbols.Tile(entry.Tile), GraphicsUnit.Pixel);
+            var entry = Catalog.Marks[ids[i]];
+            int slot = cells == null ? i * 6 : i;
+            int x = 30 + (slot % 3) * 29;
+            int y = 28 + (slot / 6) * 76 + (slot % 6 / 3) * 31;
+            g.DrawImage(sheet, new Rectangle(x, y, 27, 27), Symbols.Tile(entry.Tile), GraphicsUnit.Pixel);
             if (entry.Tier == "prismatic")
             {
                 using var pen = new Pen(Color.FromArgb(75, 50, 95), 2);
-                g.DrawRectangle(pen, 30, y, 26, 26);
+                g.DrawRectangle(pen, x, y, 26, 26);
             }
         }
         return panel;
     }
+
+    private static BoardMark[] ResizedBoard(Bitmap source, int height)
+    {
+        using var raw = new Bitmap((int)Math.Round(150 * height / 1080d),
+            (int)Math.Round(420 * height / 1080d), PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(raw))
+        {
+            g.Clear(Color.FromArgb(5, 14, 22));
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(source, new Rectangle(Point.Empty, raw.Size), new Rectangle(Point.Empty, source.Size), GraphicsUnit.Pixel);
+        }
+        return BoardReader.Read(ScoreboardScreen.Canonical(raw));
+    }
+
+    // These are round trips of our own art, not a measure of live accuracy.
+    // An abstention, an ambiguous set and a wrong ID are different outcomes.
+    private static void AuditSymbols()
+    {
+        using var stream = Assets.Open("symbols.png");
+        using var sheet = new Bitmap(stream);
+        var heroes = Catalog.HeroNames.Keys.ToArray();
+        foreach (int height in new[] { 576, 720, 1080 })
+        {
+            int matched = 0;
+            for (int i = 0; i < heroes.Length; i++)
+            {
+                using var tile = new Bitmap(88, 84, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(tile))
+                {
+                    g.Clear(Color.FromArgb(5, 14, 22));
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(sheet, new Rectangle(19, 17, 51, 51), Symbols.Tile(i), GraphicsUnit.Pixel);
+                }
+                using var small = new Bitmap(tile, new Size((int)Math.Round(88 * height / 720d),
+                    (int)Math.Round(84 * height / 720d)));
+                using var restored = new Bitmap(small, tile.Size);
+                var id = Portraits.Match(new Pixels(restored), 44, 42, 6, true);
+                Check(id == heroes[i] || id == "", $"wrong portrait {height}p {heroes[i]} => {id}");
+                if (id != "") matched++;
+            }
+            Check(matched >= heroes.Length * .98, $"portrait coverage {height}p");
+            Console.WriteLine($"PASS synthetic bench {height}p {matched}/{heroes.Length}, no substitutions");
+        }
+        var ids = Catalog.Marks.Keys.ToArray();
+        foreach (int height in new[] { 720, 768, 900, 1024, 1080, 1200, 1440, 1600, 2160 })
+        {
+            int single = 0, shared = 0;
+            foreach (var cells in ids.Chunk(30))
+            {
+                using var panel = MockBoard(sheet, cells);
+                foreach (var mark in ResizedBoard(panel, height))
+                {
+                    var i = mark.Row * 6 + mark.Slot;
+                    Check(i < cells.Length, $"empty cell {height}p");
+                    Check(mark.Candidates.Contains(cells[i]), $"wrong glyph {height}p {cells[i]} => {string.Join(',', mark.Candidates)}");
+                    if (mark.Candidates.Length == 1) single++;
+                    else shared++;
+                }
+            }
+            Check(single >= ids.Length * .4 && single + shared >= ids.Length * .8, $"glyph coverage {height}p");
+            Console.WriteLine($"PASS synthetic board {height}p {single} single, {shared} include expected, {ids.Length - single - shared} abstained, no substitutions");
+        }
+    }
+
     private sealed class TestBoardSource : IBoardSource
     {
         public bool Front = true;
@@ -162,6 +232,17 @@ internal static partial class SelfTest
             marks.Any(m => m.Row == 0 && m.Candidates.Contains("1048")) &&
             marks.Any(m => m.Row == 1 && m.Candidates.Contains("1322") && m.Candidates.Contains("1328")),
             "board candidates and duplicate artwork: " + System.Text.Json.JsonSerializer.Serialize(marks));
+        // Warm centres on these prismatic glyphs used to select a gold
+        // lookalike. Test both rows of icons and a small scaled window.
+        string[] mixed = ["1001", "1322", "1060", "1379", "1022", "2010", "1048", "1344"];
+        using var warm = MockBoard(atlas, mixed);
+        foreach (int height in new[] { 900, 1080 })
+        {
+            var visible = ResizedBoard(warm, height);
+            Check(visible.Any(m => m.Candidates.Contains("1048")) && visible.All(m =>
+                m.Row * 6 + m.Slot < mixed.Length && m.Candidates.Contains(mixed[m.Row * 6 + m.Slot])),
+                $"avoid false gold matches {height}p");
+        }
         using var blank = new Bitmap(150, 420);
         Check(BoardReader.Read(new(blank)).Length == 0, "reject blank board");
         Check(!BoardReader.Areas(new(2560, 1440), 0).Any() &&

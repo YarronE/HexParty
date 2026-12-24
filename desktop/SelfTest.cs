@@ -134,6 +134,11 @@ internal static partial class SelfTest
                 PublicBoardPair(args[2..]);
                 return 0;
             }
+            if (args.Contains("--all-symbols"))
+            {
+                AuditSymbols();
+                if (args.Length == 2) return 0;
+            }
             TestLobby();
             Task.Run(TestBoard).GetAwaiter().GetResult();
             if (args.Contains("--scouting")) return 0;

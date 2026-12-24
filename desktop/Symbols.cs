@@ -150,7 +150,11 @@ internal static class BoardReader
             blue += b;
         }
         if (bright < 9 || black < n * .52 || bright > .39 * n) return "";
-        if (violet > 41 && blue - red > -bright * 6) return "prismatic";
+        // The centre can be yellow even on a prismatic card. A violet rim
+        // covering at least 40% of the 288 perimeter pixels is decisive.
+        // With partial evidence never fall through to the gold/silver bank.
+        if (violet >= 116) return "prismatic";
+        if (violet > 41) return blue - red > -bright * 6 ? "prismatic" : "";
         if (blue - red > 9 * bright) return "silver";
         if (red - blue > 7 * bright) return "gold";
         return "";
