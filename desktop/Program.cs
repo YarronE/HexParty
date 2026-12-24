@@ -11,7 +11,12 @@ internal static class Program
         if (args.FirstOrDefault() == "--self-test") return SelfTest.Run(args);
         var smoke = args.FirstOrDefault() == "--smoke-test";
         using var singleton = new Mutex(true, smoke ? null : @"Local\HexParty.Desktop", out var first);
-        if (!first) return 0;
+        if (!first)
+        {
+            MessageBox.Show("助手已经在运行。要切换版本，请先保存需要的战报，关闭原来的助手，再打开新版。",
+                "海克斯开黑局 · HexParty", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 0;
+        }
         using var app = new MainWindow(smoke);
         Application.Run(app);
         return app.ExitCode;

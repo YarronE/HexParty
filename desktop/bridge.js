@@ -9,12 +9,14 @@
     warning = '',
     paused = false,
     autoRecord = true,
+    observe = true,
     overlay = true
   let sample = false,
     saved = null,
     final = null,
     editing = false,
     sampleHud = '',
+    sampleGear = '',
     hotkey = true,
     unavailable = [],
     gameRound = null,
@@ -25,10 +27,15 @@
     previousOffer = null,
     recorded = null,
     lastAuto = '',
+    inferred = new Set(),
+    pending = [],
+    pendingOpen = false,
     watch = '',
     staged = null,
     frame = 0,
-    lastHud = ''
+    lastHud = '',
+    prior = '',
+    priorTimer = 0
   const known = (group, table) =>
     Array.isArray(group) && group.every((id) => typeof id === 'string' && Object.hasOwn(table, id))
   const control = (id, title, cls = 'quiet') =>
@@ -63,16 +70,74 @@
       flags.push('heal')
     return flags
   }
+  function clearNotes(through = Infinity) {
+    pending = pending.filter((row) => row.number > through)
+    pendingOpen = false
+    inferred = new Set()
+    lastAuto = ''
+  }
+  const notesLabel = (ids) => ids.some((id) => inferred.has(id)) ? '助手记录（含画面推断）' : '助手记录'
+  function canReview() {
+    return (mode === 'game' && match && !hand.length) ||
+      (mode === 'report' && final && !staged && !editing && s.report?.result?.[0]?.byChampion &&
+        s.report.augments?.source !== '结算持有' && recorded?.round === gameRound && final.hero === recorded.hero)
+  }
+  function reviewMarkup() {
+    if (!canReview() || !pending.length || !pendingOpen) return ''
+    return `<div class="wrap hp-missed"><small>这些候选还没有计入已选。点你实际选的那张，或跳过这轮。</small>
+      ${list(pending, (row) => `<div class="line">
+        ${list(row.ids, (id) => control('fix/' + row.number + '/' + id, esc(A[id].name), 'soft'))}
+        ${control('skip/' + row.number, '跳过')}</div>`)}</div>`
+  }
+  function reviewChoice(key) {
+    if (!canReview()) return
+    const [op, offer, id] = key.split('/')
+    const row = pending.find((item) => String(item.number) === offer)
+    if (!row) return
+    if (op === 'fix') {
+      if (!row.ids.includes(id)) return
+      if (mode === 'report') {
+        const ids = [...recorded.ids]
+        if (ids.length >= 6 && !ids.includes(id)) return tell('已记满六项。')
+        if (id === '12317' && ids.length) return tell('这张牌会替换其他强化，无法从结算还原。')
+        if (!ids.includes(id)) ids.push(id)
+        recorded = { ...recorded, ids }
+        if (s.hero === recorded.hero && recorded.round === gameRound) s.picks = [...ids]
+        s.report.augments = { hero: recorded.hero, source: notesLabel(ids), ids }
+      } else {
+        if (id === '12317' && s.picks.length) return tell('这张牌会替换其他强化，请先核对当前已选。')
+        addPicked(id)
+        if (!s.picks.includes(id)) return
+      }
+    }
+    // A confirmed Pandora conversion invalidates earlier choices and offers.
+    // A correction to an older offer must not remove later unresolved hands.
+    if (op === 'fix' && id === '12317') clearNotes(row.number)
+    pending = pending.filter((item) => item !== row)
+    if (!pending.length) pendingOpen = false
+    updateScreen()
+  }
   function advice() {
     if (!match || mode !== 'game') return
     recorded = { round: gameRound, hero: match.hero, ids: [...s.picks] }
     const hero = H[match.hero]
     const owns = s.own
-    const { next } = Engine.nextItems(hero, s.picks, owns, s.flags, s.completed)
-    const build = next.map((x) => I[x.id].name).join('  /  ')
-    const why = next[0]?.why || (s.own.length + s.completed.length >= 6 ? '已记录六件成装' : '')
+    const { next, full, swap, responses, hold } = buildAdvice()
+    const displayed = swap ? [swap] : next
+    const build = swap ? I[swap.out].name + ' → ' + I[swap.id].name : next.map((x) => I[x.id].name).join('  /  ')
+    const why = displayed[0]?.why || (full ? '六个装备格已满' : '')
+    const threat = responses.find((x) => !x.muted && !x.owned && x.answer) ||
+      responses.find((x) => !x.muted && (x.owned || x.suitable))
+    const first = threat?.examples[0]
+    const counter = first && !hold ? (first.visual ? '图标推断' : (first.manual ? '补录 · ' : '') + (H[first.hero]?.name || '对方')) + ' · ' +
+      first.name + ' → ' + (threat.owned ? '已有针对装' : threat.tip) : ''
     const picks = s.picks.map((id) => A[id].name).join(' · ')
-    const rows = hand.length >= 3 ? hand.map((id) => Engine.advice(hero, id, s.picks, owns, s.style)) : []
+    const badge = s.picks.some((id) => inferred.has(id)) ? '推断 · ' : ''
+    const pendingBadge = pending.length ? ' · 待确认 ' + pending.length : ''
+    const shortPicks = picks.length + badge.length + pendingBadge.length > 17
+      ? s.picks.length + ' 项 · ' + A[s.picks.at(-1)].name : picks
+    const threats = knownThreats()
+    const rows = hand.length >= 3 ? hand.map((id) => Coach.augment(hero, id, s.picks, owns, s.style, threats)) : []
     const top = [...rows].sort((a, b) => b.rank - a.rank)[0]
     const cards = rows.map((x) => ({
       title: A[x.id].name,
@@ -82,7 +147,7 @@
           ? '样本少'
           : x.label + ' · ' + (x.n >= 10000 ? (x.n / 10000).toFixed(1) + ' 万' : fmt(x.n)) + '人次',
       reason:
-        x.link || x.label === '已有装备'
+        x.link || x.counter || x.label === '已有装备'
           ? x.note
           : A[x.id].text +
             (x.note &&
@@ -97,14 +162,19 @@
       hero: hero.name,
       ally: profile(match.allies, true),
       enemy: profile(match.enemies, false),
-      build: build || '已覆盖常用成装',
+      build: build || (Engine.occupied(s.own, s.completed, s.boots) >= 6 ? '装备已满' : '已覆盖常用成装'),
       cards,
+      gear: displayed.map((x) => x.id),
+      sell: swap?.out || '',
+      counter,
+      keep: swap?.lost || hold || (full && !swap ? '装备已满 · 暂时保留' : ''),
       why,
-      picks: picks.length > 17 ? s.picks.length + ' 项 · 最新 ' + A[s.picks.at(-1)].name
-        : picks || (sample || autoRecord ? '等你选牌 · 自动记录' : '已关闭自动记牌'),
+      picks: picks ? badge + shortPicks + pendingBadge : pending.length ? '有未确认的牌 · 可在主窗补录'
+        : sample || autoRecord ? '等你选牌 · 自动记录' : '已关闭自动记牌',
     }
     const key = JSON.stringify([frame, hud])
     if (key !== lastHud) {
+      if (sample) sampleHud = sampleGear = ''
       lastHud = key
       send('hud', { frame, hud })
     }
@@ -128,6 +198,7 @@
     const controls = sample
       ? tests
       : (mode === 'idle' || mode === 'report' ? control('preview', '体验一局', 'ghost') : '') +
+        control('observe', '选人 / Tab ' + (observe ? '开' : '关'), observe ? 'hp-switch' : 'ghost') +
         control('record', '自动记牌 ' + (autoRecord ? '开' : '关'), autoRecord ? 'hp-switch' : 'ghost') +
         control('toggle', '悬浮窗 ' + (overlay ? '开' : '关'), overlay ? 'hp-switch' : 'ghost') +
         control('pause', paused ? '恢复识别' : '暂停识别', paused ? 'soft' : 'quiet')
@@ -148,21 +219,38 @@
           : hand.length === 4 ? ' · 已识别四张' : ' · 已识别三张'
         : ''
     const autoNotice = game && s.picks.includes(lastAuto)
-      ? '<small class="good">已自动记下「' + esc(A[lastAuto].name) + '」</small>'
+      ? '<small class="good">' + (inferred.has(lastAuto) ? '画面推断' : '已自动记下') + '「' + esc(A[lastAuto].name) + '」</small>'
       : ''
     bar.innerHTML = `<div class="hp-top"><div class="wrap hp-tools">
       <div class="hp-status ${sample || paused ? 'hp-off' : ''}" role="status"><i></i><span>${esc(showStatus + extra + keysMissing)}</span>
-      ${autoNotice}${warning && game ? `<small class="${warning === '本机识别自检通过' ? 'good' : 'warn'}">${esc(warning)}</small>` : ''}</div>
-      <div class="hp-actions">${staged ? control('openReport', '查看本局战报', 'soft') : ''}${controls}${control('help', '使用说明')}</div>
-      </div>${roster}</div>`
+      ${autoNotice}${canReview() && pending.length ? control('review', pendingOpen ? '收起候选' : pending.length + ' 轮待确认', 'soft') : ''}${warning && game ? `<small class="${warning === '本机识别自检通过' ? 'good' : 'warn'}">${esc(warning)}</small>` : ''}</div>
+      <div class="hp-actions">${!sample && prior && !hand.length ? control('prior', '上局战报', 'soft') : ''}${staged ? control('openReport', '查看本局战报', 'soft') : ''}${controls}${control('help', '使用说明')}</div>
+      </div>${roster}${reviewMarkup()}</div>`
     advice()
   }
   function updateScreen(top = false) {
     render(top)
     refresh()
   }
+  function forgetPrior() {
+    clearTimeout(priorTimer)
+    prior = ''
+    if (pop.querySelector('[data-old-recap]')) {
+      if (pop.open) pop.close()
+      pop.replaceChildren()
+    }
+  }
   function startNewRound() {
-    if (pop.open && pop.querySelector('#picker')) {
+    // Keep one already rendered, anonymous recap in this window only. No
+    // identifiers, raw inputs, edited reports or history are retained.
+    if (!sample && gameRound !== null) forgetPrior()
+    if (!sample && final && !editing && !staged && s.anon && s.report?.result?.length === 5 &&
+        s.report.result.every((r) => r.byChampion)) {
+      prior = recapText()
+      priorTimer = setTimeout(() => { forgetPrior(); refresh() }, 30 * 60 * 1000)
+    }
+    clearNotes()
+    if (pop.open && pop.querySelector('#picker, #scoutQuery')) {
       pop.close()
       pop.replaceChildren()
       target = ''
@@ -172,6 +260,7 @@
     if (!editing && s.report?.result?.[0]?.byChampion) loadPlayers([])
   }
   function clearGame() {
+    clearNotes()
     gameRound = null
     flagEdits = new Map()
     hand = []
@@ -181,7 +270,7 @@
     recorded = null
     lastAuto = ''
     warning = lastHud = ''
-    sampleHud = ''
+    sampleHud = sampleGear = ''
     final = null
     staged = null
     editing = false
@@ -207,21 +296,22 @@
     const held = result.augments
     const verified = known(held, A) && held.length > 0 && held.length <= 6 && new Set(held).size === held.length
     const observed = recorded?.round === data.round && recorded.hero === data.hero ? recorded.ids : []
+    if (verified) clearNotes()
     const ids = verified ? held : observed
     if (data.hero === input[0].hero && ids.length && known(ids, A))
-      report.augments = { hero: data.hero, source: verified ? '结算持有' : '助手记录', ids: [...ids] }
+      report.augments = { hero: data.hero, source: verified ? '结算持有' : notesLabel(ids), ids: [...ids] }
     const source = {
       history: '本局战绩',
       result: '本局结算',
       event: '局末快照',
       recent: '最近完整快照 · 可能缺少末段数据',
-      interrupted: '连接中断 · 暂存快照',
+      interrupted: '游戏已关闭 · 暂存战报',
     }[result.source]
     mode = 'report'
     match = null
     hand = []
     warning = ''
-    note = source + (result.source === 'interrupted' ? ' · 还未确认结束' : ' · 已生成战报')
+    note = source + (result.source === 'interrupted' ? ' · 未收到胜负' : ' · 已生成战报')
     if (!force && editing) {
       staged = data
       refresh()
@@ -256,9 +346,12 @@
     if (data.kind === 'settings') {
       overlay = data.overlay
       autoRecord = data.autoRecord
+      observe = data.observe
+      if (!observe || data.paused) s.board = []
       hotkey = data.hotkey
       unavailable = data.unavailable || []
       paused = data.paused
+      if (paused && !sample) forgetPrior()
       if (paused && !sample && (mode !== 'idle' || match)) {
         if (autoHand) s.offer = []
         const inProgress = editing
@@ -272,7 +365,7 @@
     }
     if (data.kind === 'demoStart') {
       if (sample) return
-      saved = { state: structuredClone(s), mode, note, final, editing, staged, gameRound, flagEdits, recorded }
+      saved = { state: structuredClone(s), mode, note, final, editing, staged, gameRound, flagEdits, recorded, pending, inferred, pendingOpen }
       clearGame()
       if (pop.open) pop.close()
       sample = true
@@ -287,13 +380,16 @@
       clearGame()
       sample = false
       Object.assign(s, saved.state)
-      ;({ mode, note, final, editing, staged, gameRound, flagEdits, recorded } = saved)
+      ;({ mode, note, final, editing, staged, gameRound, flagEdits, recorded, pending, inferred, pendingOpen } = saved)
       saved = null
       updateScreen(true)
       return
     }
     if (data.kind === 'previewImage') {
-      if (sample && data.frame === frame) sampleHud = data.image
+      if (sample && data.frame === frame) {
+        sampleHud = data.image
+        sampleGear = data.gear
+      }
       return
     }
     if (sample !== !!data.preview || (paused && !sample)) return
@@ -318,6 +414,8 @@
       if (mode === 'report' && final && !data.status.includes('无法评分')) return
       note = data.status
       if (mode === 'draft' || mode === 'game') {
+        if (mode === 'draft') Object.assign(s, { draftCurrent: '', draftOffers: [], locked: [], pool: [] })
+        s.board = []
         mode = 'idle'
         match = null
         hand = []
@@ -332,22 +430,33 @@
       return receiveReport(data)
     }
     if (data.kind === 'draft') {
-      if (!H[data.hero] || !known(data.allies, H) || !known(data.bench, H)) return
+      const choices = data.offers || []
+      if (!known(data.allies, H) || !known(data.bench, H) || !known(choices, H) ||
+          (!H[data.hero] && !(data.hero === '' && [2, 3].includes(choices.length)))) return
+      const current = H[data.hero] ? data.hero : ''
+      const available = current ? [current, ...data.bench] : choices
+      const selected = Coach.shortlist(data.allies, available, current)
+      if (!selected.length) return
       const first = mode !== 'draft'
+      frame = data.frame
       if (first) startNewRound()
       mode = 'draft'
       recorded = null
       lastAuto = ''
       staged = final = gameRound = null
-      note = data.status + ' · 当前 ' + H[data.hero].name
+      note = data.status + (current ? ' · 当前 ' + H[current].name : '')
       Object.assign(s, {
-        hero: data.hero,
+        ...emptyScouting(),
+        draftCurrent: current,
+        draftOffers: current ? [] : [...available],
+        hero: current || selected[0].id,
         locked: data.allies,
-        pool: [data.hero, ...data.bench],
+        pool: [...available],
         mode: 'pool',
         offer: [],
         own: [],
         completed: [],
+        boots: '',
         picks: [],
         flags: [],
         teamFilter: '',
@@ -355,6 +464,9 @@
       })
       if (first) s.view = 'team'
       updateScreen(first)
+      send('draftHud', { frame, tips: selected.map((row, index) => ({
+        id: row.id, reason: (row.current && index ? '当前 · ' : '') + row.reason,
+      })) })
       return
     }
     if (data.kind === 'start' || data.kind === 'live') {
@@ -371,6 +483,7 @@
         final = null
         autoHand = false
         Object.assign(s, {
+          ...emptyScouting(),
           view: 'aug',
           hero: data.hero,
           offer: [],
@@ -386,6 +499,15 @@
       const flags = new Set(issues(data.enemies))
       for (const [id, on] of flagEdits) on ? flags.add(id) : flags.delete(id)
       s.flags = [...flags]
+      s.enemies = [...data.enemies]
+      s.snapshots = Array.isArray(data.opponents) ? data.opponents : []
+      // Once confirmed, a manual purchase is no longer a persistent override.
+      // Selling the item must remove its effect even if it was typed earlier.
+      for (const row of opponents()) {
+        const note = s.observations.find((x) => x.hero === row.hero)
+        if (note) note.items = note.items.filter((id) => !row.liveItems.includes(id))
+      }
+      if (pop.open && pop.querySelector('#scoutQuery') && !s.enemies.includes(observedHero)) pop.close()
       if (mode === 'report' && !editing) {
         s.view = 'aug'
         final = staged = null
@@ -395,18 +517,32 @@
       match = data
       frame = data.frame
       note = data.status
+      s.boots = Object.hasOwn(Engine.boots, data.boots) ? data.boots : ''
       s.completed = known(data.completed || [], Engine.questItems) ? [...(data.completed || [])] : []
+      s.firstLegendary = Coach.firstPurchase(s.firstLegendary, data.items, s.completed)
       Object.assign(s, { locked: [...data.allies], pool: [], own: [...data.items] })
       if (first || ['items', 'aug', 'team'].includes(s.view)) render(first)
       refresh()
       return
     }
     if (mode !== 'game') return
+    if (data.kind === 'board' && data.round === gameRound && Array.isArray(data.board)) {
+      frame = data.frame
+      s.board = data.board
+      if (s.view === 'items' || s.view === 'aug') render()
+      refresh()
+      return
+    }
     if (data.kind === 'cards' && known(data.cards, A) && [0, 3, 4].includes(data.cards.length)) {
       if (data.round !== gameRound || new Set(data.cards).size !== data.cards.length) return
       hand = data.cards
-      if (hand.length) previousOffer = { number: data.offer, ids: hand }
-      if (sample) sampleHud = ''
+      if (hand.length) {
+        previousOffer = { number: data.offer, ids: hand }
+        pending = pending.filter((item) => item.ids.length !== hand.length ||
+          item.ids.filter((id, i) => id === hand[i]).length < hand.length - 1)
+        pendingOpen = false
+      }
+      if (sample) sampleHud = sampleGear = ''
       frame = data.frame
       warning = ''
       if (autoHand || hand.length) s.offer = hand.filter((id) => !s.picks.includes(id))
@@ -414,6 +550,16 @@
       if (autoHand && !pop.open && s.view !== 'recap') s.view = 'aug'
       if (s.view === 'aug' && !pop.open) render(autoHand)
       refresh()
+    }
+    if (data.kind === 'unconfirmed' || (data.kind === 'chosen' && data.visual && data.cards?.[data.slot] === '12317')) {
+      if (data.round !== gameRound || !previousOffer || data.offer !== previousOffer.number ||
+        hand.length || !Array.isArray(data.cards) || data.cards.length !== previousOffer.ids.length ||
+        !data.cards.every((id, i) => previousOffer.ids[i] === id)) return
+      frame = data.frame
+      pending = [...pending, previousOffer].slice(-6)
+      previousOffer = null
+      refresh()
+      return
     }
     if (data.kind === 'chosen' || data.kind === 'remember') {
       if (data.round !== gameRound || !previousOffer || data.offer !== previousOffer.number) return
@@ -427,42 +573,69 @@
       previousOffer = null
       if (!s.picks.includes(id)) {
         addPicked(id)
-        if (auto && s.picks.includes(id)) lastAuto = id
+        if (id === '12317' && s.picks.includes(id)) clearNotes()
+        if (auto && s.picks.includes(id)) {
+          lastAuto = id
+          if (data.visual) inferred.add(id)
+        }
       }
       hand = []
       s.offer = []
       autoHand = false
-      sampleHud = ''
+      sampleHud = sampleGear = ''
       updateScreen()
     }
+  }
+  function showPreview(gear) {
+    const src = gear ? sampleGear : sampleHud
+    if (!sample || !src) return tell('正在绘制示例浮窗，请稍候')
+    const tips = gear
+      ? '选完牌后，在屏幕上方看下一件、总价和推荐理由。买入会更新，满装后有明确收益才建议换装。'
+      : '每张牌上方看建议，重掷后会重新比较。关闭预览后，可在任意一张牌上点「模拟点选」。'
+    const selector = sampleHud && sampleGear
+      ? '<div class="hp-view-switch">' + control('seeCards', '选牌时', gear ? 'ghost' : 'soft') +
+        control('seeGear', '选牌后 · 看出装', gear ? 'soft' : 'ghost') + '</div>' : ''
+    modal('游戏悬浮窗预览 · 模拟对局', selector +
+      `<img class="hp-preview" alt="${gear ? '选牌后的出装推荐' : '选牌提示'}" src="data:image/png;base64,${src}"><p>${tips}</p>`)
   }
   bar.addEventListener('click', (event) => {
     const id = event.target.closest('[data-native]')?.dataset.native
     if (!id) return
+    if (id === 'prior' && !sample && prior) {
+      return modal('上局战报', '<article data-old-recap><p class="hp-previous">' + esc(prior) +
+        '</p><button type="button" id="dropPrior" class="ghost">清除上局战报</button></article>')
+    }
+    if (id === 'review') {
+      pendingOpen = !pendingOpen
+      return refresh()
+    }
+    if (id.startsWith('fix/') || id.startsWith('skip/')) return reviewChoice(id)
     if (id === 'help')
       return modal(
         '自动识别与隐私',
         `<article>
-      <h3>开始一局</h3><p>客户端可用时，选人页会同步队友和备选。进入海克斯大乱斗后，助手读取本人英雄、双方公开阵容和已有成装。推荐来自离线资料，不显示强化胜率。</p>
-      <h3>游戏悬浮窗</h3><p>用无边框或窗口模式。游戏在前台时，只读取三选一和四选一可能出现标题的小块区域，连续两次认出同一组才显示。浮窗可直接点穿，切出游戏自动隐藏。独占全屏、遮挡或非标准布局可能无法显示。</p>
-      <h3>怎么记住你选的牌</h3><p>候选稳定出现后，助手才会检测鼠标主键。只在按下和松开时把位置换成卡位。点中同一张，且面板持续消失，才会记录。重掷会重新比较，切出会取消待确认的点击。连续快速点击、遮挡或随机获得的结果可能漏记。可在已选强化中点图标移除或用加号补录。关闭「自动记牌」会停止检测鼠标，仍能看到推荐。</p>
+      <h3>选英雄</h3><p>看客户端右侧，先比较手上两三张卡，再比较当前英雄和公共备选。接口可用时同步本人和队友，否则先核对前台客户端五处头像边框颜色，再尝试识别选人区域。仅靠画面可能无法区分普通大乱斗。进入海克斯大乱斗后，助手同步双方公开阵容、成装和自己的鞋子，不显示强化胜率。</p>
+      <h3>按 Tab 看对手</h3><p>前台游戏中按住 Tab，会尝试核对两次对方计分板图标。图标推断按行显示，同图的牌只考虑共同效果。没再确认时最多沿用 75 秒。移动或改变计分板布局、遮挡都可能误判。可在「出装」里补充、忽略或移除。关闭「选人 / Tab」会停止这两类画面读取和 Tab 检测。</p>
+      <h3>满装后</h3><p>根据新强化、已购装备和对手变化比较换装。确认的首件命运装、强化指定装备、鞋和合成奖励会保留。显示的是整件总价，先看商店差价再决定。没有明显收益就保留现装。</p>
+      <h3>游戏悬浮窗</h3><p>用无边框或窗口模式。游戏在前台时，读取三选一和四选一的候选标题区域，连续两次认出同一组才显示。选牌时看每张牌上方的建议。选完后，屏幕上方自动显示「下一件」、总价和理由。买入后更新，满装后有明确收益才显示换装。主窗的海克斯页也能看到下一件，点击可看完整出装。浮窗可直接点穿，切出游戏自动隐藏。独占全屏、遮挡或非标准布局可能无法显示。</p>
+      <h3>怎么记住你选的牌</h3><p>候选稳定出现后，助手才会检测鼠标主键。按下和松开都落在同一张牌上，且面板持续消失，才会记录。未检测到点击时，助手会在标题消失时核对一次指针所在卡位。如果该位置连续亮起后变暗，且选牌面板持续消失，就标注为「画面推断」。证据不足的候选不计入推荐，可在「待确认」里补录。重掷会重新比较，切出会取消待确认的点击。连续快速点击、遮挡或随机获得的结果可能漏记。可在已选强化中点图标移除或用加号补录。关闭「自动记牌」会停止检测鼠标，仍能看到推荐。</p>
       <p>${hotkey ? '按 Ctrl + Shift + H 开关悬浮窗。' : '开关快捷键已被占用，请用上方按钮。'} 需要手动记录时，在点牌前按 Ctrl + Shift 加数字 1 至 4，对应从左到右的卡位。${unavailable.length ? '当前不可用的数字键有 ' + unavailable.join('、') + '。' : ''}也可以回主窗补录。助手不会替你操作游戏。</p>
-      <h3>赛后战报</h3><p>优先获取本局结算。没有详细结果时显示局末快照，连接中断后暂存的快照可能缺最后几秒。用「我」标出你，默认隐藏昵称。「结算持有」来自核对过的本人强化栏，「助手记录」来自局内判断或补录，可能有遗漏。只在你保存或复制时导出。</p>
-      <h3>本机权限</h3><p>只读本机游戏接口与客户端连接文件。截图在内存中识别，不保存原图、指针轨迹、昵称、连接凭据或战绩，不上传。暂停会停止读取，关闭浮窗只隐藏提示。独立项目，尚未通过官方登记或国服实战验证。</p></article>`,
+      <h3>赛后战报</h3><p>优先获取本局结算。没有详细结果时显示局末快照，连接中断后暂存的快照可能缺最后几秒。用「我」标出你，默认隐藏昵称。「结算持有」来自核对过的本人强化栏，「助手记录」来自局内判断或补录，可能有遗漏。新局开始后，上局的匿名自动战报可在本窗口回看，最多保留 30 分钟。可随时清除，暂停或退出也会清除上局副本。只在你保存或复制时导出。</p>
+      <h3>本机权限</h3><p>只读本机游戏接口与客户端连接文件。截图在内存中识别，不保存原图、指针轨迹、昵称、连接凭据或战绩，不上传。暂停会停止读取，关闭浮窗只隐藏提示。独立项目，未完成官方登记或审核。国服实测仍可能漏记选牌或收不到胜负。</p></article>`,
       )
-    if (id === 'hudPreview') {
-      if (!sampleHud) return tell('正在绘制示例浮窗，请稍候')
-      modal(
-        '游戏悬浮窗预览 · 模拟对局',
-        `<img class="hp-preview" alt="示例阵容、装备和强化的悬浮窗" src="data:image/png;base64,${sampleHud}"><p>每张牌上方看建议。若屏幕空间不足，左上角的已选强化和出装会在选完后恢复。关闭预览后可在任意一张牌上点「模拟点选」，再看下一轮联动。</p>`,
-      )
-      return
-    }
+    if (id === 'hudPreview') return showPreview(!hand.length)
     if (id === 'openReport' && staged && mode === 'report' && staged.round === gameRound) {
       if (confirm('用自动生成的本局战报替换当前战绩表？')) receiveReport(staged, true)
       return
     }
     send(id)
+  })
+  pop.addEventListener('click', (event) => {
+    const id = event.target.closest('[data-native]')?.dataset.native
+    if (id === 'seeCards' || id === 'seeGear') return showPreview(id === 'seeGear')
+    if (!event.target.closest('#dropPrior')) return
+    forgetPrior()
+    refresh()
   })
   document.addEventListener('input', (event) => {
     if (event.target.matches('[data-field],#total,[data-player]')) editing = true
@@ -507,14 +680,20 @@
     const [id, value] = action.split(':')
     if ((id === 'reset' || id === 'clearForm') && !s.report && !s.players.some((r) => r.hero || r.name))
       editing = false
-    if (!['pick', 'unpick', 'style', 'issue', 'choose', 'gear', 'tab'].includes(id)) return
+    if (!['pick', 'unpick', 'style', 'issue', 'choose', 'gear', 'tab', 'nextBuy', 'observe', 'forgetFact', 'dismissMark', 'restoreMarks', 'muteThreat'].includes(id)) return
     if (id === 'issue' && mode === 'game') flagEdits.set(value, s.flags.includes(value))
     if ((id === 'pick' || (id === 'choose' && target === 'pick')) && s.picks.includes(value)) {
+      if (value === '12317') clearNotes()
       previousOffer = null
       hand = []
       autoHand = false
     }
     if (!s.picks.includes(lastAuto)) lastAuto = ''
+    if (mode === 'game') {
+      inferred = new Set([...inferred].filter((id) => s.picks.includes(id)))
+      if (id === 'pick' || (id === 'choose' && target === 'pick'))
+        pending = pending.filter((item) => !item.ids.includes(value))
+    }
     refresh()
   })
   native.addEventListener('message', (event) => {

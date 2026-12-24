@@ -74,6 +74,21 @@ test('role preference, items, synergy and conflicting ultimates', () => {
   strict.ok(E.alternatives(H[111], ['1152'], [], []).some((x) => x.id === '3084'))
   strict.ok(!E.alternatives(H[111], ['1152'], ['3084'], []).some((x) => x.id === '3084'))
 })
+test('boots occupy one slot without becoming a core item or consuming a quest twice', () => {
+  const stock = ['6676', '3031', '3094', '3085', '3072']
+  strict.ok(stock.every((i) => I[i]))
+  for (const shoe of Object.keys(E.boots)) {
+    strict.equal(E.occupied(stock, [], shoe), 6)
+    strict.equal(E.nextItems(H['222'], [], stock, [], [], shoe).next.length, 0)
+    strict.equal(E.nextItems(H['222'], [], stock.slice(1), [], [], shoe).next.length, 1)
+    strict.equal(E.nextItems(H['222'], [], stock.slice(1), [], ['1156'], shoe).next.length, 0)
+    strict.equal(E.nextItems(H['222'], ['1336'], [], [], [], shoe).next[0].id, '3031')
+  }
+  for (const unknown of ['220013', '1052', '', '__proto__', undefined]) {
+    strict.equal(E.occupied(stock, [], unknown), 5)
+    strict.equal(E.nextItems(H['222'], [], stock, [], [], unknown).next.length, 1)
+  }
+})
 test('exhaustive plans honor locks, pool and shortage', () => {
   const locked = ['222', '99'],
     pool = ['54', '111', '117', '45', '67', '62']

@@ -4,16 +4,22 @@
 
 | 版本 | 如何打开 | 适用场景 |
 | --- | --- | --- |
-| Windows x64 桌面版 0.3.0 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 自动读取双方阵容，识别三张或四张候选和重掷，按已选强化调整浮窗和出装，赛后生成匿名战报 |
+| Windows x64 桌面版 0.4.0 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 选人时比较候选，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
 | 手动网页版 | 下载并解压仓库，用 Edge 或 Chrome 打开 [index.html](index.html)，保留同目录的 src、assets 和 data | 无需客户端或屏幕权限。手填或粘贴，适合离线查资料和补录战绩 |
 
 [中文使用说明](使用说明.md) · [构建和验证](desktop/README.md) · [数据和许可](NOTICE.md)
 
-**先看一局**　点「体验一局」→「自动演示」。金克丝重掷中间一张，选到「升级：无尽之刃」。下一轮「双发快射」会提示联动。无尽买完后，浮窗和出装页一起换成后续成装。演示不连接游戏，也不移动鼠标。
+**先看一局**　点「体验一局」→「自动演示」。先比较初选卡和备选，再跟着金克丝重掷和选牌。无尽买完后看下一件。到六格满装时，对方阿木木堆起护甲，再出现回复强化，换装建议会从多米尼克领主的致意变成凡性的提醒。演示不连接游戏，也不移动鼠标。
 
-实战设计为在游戏中照常点牌。桌面版只在确认对局且游戏位于前台时读取候选标题的小块区域。两次识别稳定后，默认检测鼠标主键。按下和松开落在同一张牌上，且选牌界面持续消失时，助手才推断你选了它。快速点选、遮挡、随机转换和布局变动都可能引起漏记或误判。可以关闭「自动记牌」保留画面推荐，或暂停全部读取。
+**选人看客户端右侧。** 比较本人两三张初选卡。选定后只比较当前英雄与备选池，看推荐能补哪些职责。无队友信息时先看英雄样本。客户端接口不可用时，尝试从前台选人区域识别。普通大乱斗与海克斯的界面可能相同，画面推断会按海克斯模式给建议。
 
-战报会核对对局编号和阵容，注明强化来自本人结算栏还是助手记录。没有拿到胜负时显示未知。程序不代选、不自动购买、不读游戏内存、不上传战绩。客户端接口和游戏布局可能变化。本项目尚未完成 Riot 或国服运营方登记审核，未在国服真人对局中验证。使用前请核对[官方规则](https://developer.riotgames.com/docs/lol)。
+**选完牌看屏幕上方。** 游戏在前台时，助手读取候选标题的小块区域。连续两次认出完整候选后，在每张牌上方给建议。选完后，屏幕上方改为显示「下一件」、装备总价、推荐理由和后一件备选。买入后自动更新。识别到六格已满时，有明确收益才提示「可换下 → 可换入」，否则保留现装。主窗「海克斯」页也会显示下一件，点装备可看完整路线。想先看布局，在「体验一局」中点「进入对局」→「看悬浮窗」→「选牌后 · 看出装」。
+
+**看对面怎么出。** 对手已买的成装来自本机公开对局接口。游戏在前台时，按住 Tab 打开默认计分板，助手会尝试读取对方强化图标。图标推断按行显示，共用图案只计入共同效果。点「出装」可看触发建议的装备或强化，纠错、忽略或手动补充。默认开启「选人 / Tab」画面识别，关闭它仍保留接口同步和自己的选牌识别。暂停可停止全部读取。
+
+**记牌有两种依据。** 确认对局和稳定候选后，默认检查主键是否在同一张牌内按下和松开，并核对面板持续消失。如果读不到按键变化，会在标题消失时核对一次指针卡位。该处还要连续亮起、变暗并持续退场，才记为「画面推断」。可能漏记或误判。「待确认」中的候选不会参与计算。可关闭「自动记牌」保留画面推荐，或暂停全部读取。
+
+战报会核对对局编号和阵容，注明强化来自本人结算栏还是助手记录。没有拿到胜负时显示未知。程序不代选、不自动购买、不读游戏内存、不上传战绩。客户端接口和游戏布局可能变化。国服有限实测已观察到三张候选、单张重掷和局末战报。一次画面推断得到玩家核对，尚未验证全程成功率、四选一实战和详细结算。选人、计分板识别与满装换装经过合成回放或公开样例验证，国服真实对局覆盖率仍待测。项目尚未完成 Riot 或国服运营方登记审核。使用前请核对[官方规则](https://developer.riotgames.com/docs/lol)。
 
 ## Shared features
 
@@ -29,10 +35,11 @@ Inputs stay in memory until cleared or closed. Exports require an explicit actio
 On Windows x64, install .NET SDK 10.0.405, Node.js 22 or later, PowerShell 7.2 or later, the Edge WebView2 Runtime and the Visual C++ x64 Redistributable. The first build fetches pinned and verified resources and NuGet dependencies.
 
 ```powershell
+npm ci
 pwsh -File tools/package-desktop.ps1
 ```
 
-The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.3.0-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
+The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.4.0-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
 
 ## Build and test the standalone browser app
 

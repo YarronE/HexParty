@@ -59,7 +59,7 @@ const Engine = (() => {
     17: '提莫队长',
   }
   const keys = (x, isHero) =>
-    [x.name, x.title || '', x.id, ...x.keys.split(','), ...(isHero ? aliases[x.id] || '' : '').split(',')]
+    [x.name, x.title || '', x.id, ...(x.keys || '').split(','), ...(isHero ? aliases[x.id] || '' : '').split(',')]
       .map(norm)
       .filter(Boolean)
   const matches = (x, q, hero = false) =>
@@ -392,6 +392,9 @@ const Engine = (() => {
       '看你需要凝滞、护盾还是护甲。',
       ['3157', '6673', '3053', '6333', '3143', '3109', '3190', '3814'],
     ],
+    crit: ['暴击多', '兰顿之兆适合需要承受暴击的前排。', ['3143']],
+    rapid: ['普攻密集', '冰霜之心适合能靠近敌人的前排，护甲可以减轻物理伤害。', ['3110', '3143']],
+    shield: ['护盾多', '物理输出可考虑巨蛇之牙，注意与现有装备的取舍。', ['6695']],
     hp: ['前排血厚', '持续作战时考虑按生命值造成伤害的装备。', ['3153', '6653']],
   }
   // Direct upgrades have priority over soft stat matches. Only use supported hero samples
@@ -429,8 +432,15 @@ const Engine = (() => {
     2157: '延后结算伤害，击杀可回血',
     3150: '引爆时可波及附近敌人',
   }
+  // Boots use a slot but never enter the core-build sample or on-hit/AP weights.
+  const boots = Object.freeze({
+    1001: '鞋子', 3006: '狂战士胫甲', 3008: '暴食胫甲', 3009: '轻灵之靴',
+    3020: '法师之靴', 3047: '铁板靴', 3111: '水银之靴', 3158: '明朗之靴',
+  })
+  const occupied = (owned, completed, shoes) =>
+    owned.length + completed.length + Number(Object.hasOwn(boots, shoes))
   const questItems = { 1156: '沃格勒特的巫师帽', 1361: '虚空献祭', 2141: '终极九头蛇' }
-  function nextItems(h, picked, owned, flags, completed = []) {
+  function nextItems(h, picked, owned, flags, completed = [], shoes = '', evidence = {}) {
     const choices = [...new Set(picked)].filter((id) => A[id])
     const have = [...new Set(owned)].filter((id) => I[id])
     const rewards = [...new Set(completed)].filter((id) => Object.hasOwn(questItems, id))
@@ -492,11 +502,18 @@ const Engine = (() => {
       }
     }
     for (const f of new Set(flags)) {
-      if (!issues[f]) continue
+      if (!Object.hasOwn(issues, f)) continue
       const [name, , ids] = issues[f]
-      const plausible = common(ids).filter((i) => allowed(i, have) && use(i) > 0)
-      plausible.slice(0, 2).forEach((i, pos) =>
-        offer(i, 'issue/' + f, forHero.includes(i) ? 30 - 7 * pos : 5, name))
+      // Several items solve the same problem. Never spend a second slot
+      // on a duplicate counter merely because several enemies have it.
+      if (ids.some((i) => have.includes(i))) continue
+      const info = evidence[f]
+      const plausible = common(ids).filter((i) => allowed(i, have) && use(i) > 0 &&
+        (!info || info.items.includes(i)))
+      plausible.slice(0, 2).forEach((i, pos) => {
+        const weight = info ? info.weight - 10 * pos : forHero.includes(i) ? 30 - 7 * pos : 5
+        offer(i, 'issue/' + f, weight, info?.hint || name)
+      })
     }
     const ranked = [...pool.values()].map(({ id, n, factors }) => {
       const factorsByWeight = [...factors.values()].sort((a, b) => b.weight - a.weight)
@@ -508,22 +525,25 @@ const Engine = (() => {
       // Bound stacked soft bonuses: a named upgrade must always outrank a stat match.
       const bonus = effects.reduce((n, x) => n + x.weight, 0)
       const score = (required ? 300 : Math.min(175, bonus)) +
-        Math.min(60, counters.reduce((n, x) => n + x.weight, 0)) + (factors.get('base')?.weight ?? 0)
+        Math.min(counters.some((x) => evidence[x.source.slice(6)]) ? 95 : 60, counters.reduce((n, x) => n + x.weight, 0)) + (factors.get('base')?.weight ?? 0)
       const why = objectives[effects[0]?.pick] || reasons[0]
-      return { id, n, score, reasons, picks: effects.map((x) => x.pick), required, reason: reasons[0], why }
+      const covers = counters.map((x) => x.source.slice(6))
+      return { id, n, score, reasons, covers, picks: effects.map((x) => x.pick), required, reason: reasons[0], why }
     }).sort((a, b) => b.score - a.score || b.n - a.n)
     const next = []
     const bag = [...have]
     for (const row of ranked) {
-      if (bag.length + rewards.length >= 6 || next.length >= 2) break
+      if (occupied(bag, rewards, shoes) >= 6 || next.length >= 2) break
       if (!allowed(row.id, bag)) continue
+      if (!row.picks.length && row.covers.length && row.covers.every((f) =>
+        issues[f][2].some((id) => bag.includes(id)))) continue
       if (row.picks.length && row.picks.every((id) =>
         anyOf.has(id) && requirements[id].some((i) => bag.includes(i)))) continue
       if (row.picks.includes('3081') && bag.length && row.picks.length === 1) continue
       next.push(row)
       bag.push(row.id)
     }
-    return { next, alternatives: ranked.slice(0, Math.max(8, ranked.filter((r) => r.required).length)) }
+    return { next, ranked, alternatives: ranked.slice(0, Math.max(8, ranked.filter((r) => r.required).length)) }
   }
   const alternatives = (h, picked, owned, flags) => nextItems(h, picked, owned, flags).alternatives
   return {
@@ -545,6 +565,8 @@ const Engine = (() => {
     issues,
     nextItems,
     questItems,
+    boots,
+    occupied,
     alternatives,
   }
 })()

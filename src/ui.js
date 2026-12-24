@@ -4,11 +4,17 @@ const $ = (id) => rootNode.ownerDocument.getElementById(id)
 const rootNode = document.getElementById('root'),
   pop = document.getElementById('dialog'),
   toast = document.getElementById('status')
+const emptyScouting = () => ({
+  enemies: [], snapshots: [], observations: [], muted: [], explicit: [], board: [], dismissed: [],
+  draftCurrent: '', draftOffers: [], firstLegendary: null,
+})
 const state = {
+  ...emptyScouting(),
   style: 'auto',
   view: 'aug',
   hero: '222',
   picks: [],
+  boots: '',
   completed: [],
   offer: [],
   own: [],
@@ -90,10 +96,25 @@ function sources() {
   <p>独立爱好者项目，未完成官方登记或审核。<a target="_blank" rel="noopener" href="https://github.com/YarronE/HexParty">查看源码</a></p><small>${legal}</small></article>`,
   )
 }
+const opponents = () => Coach.opponents(s.enemies, s.snapshots, s.observations)
+const shownMarks = () => Coach.visibleMarks(s.board, s.dismissed)
+const knownThreats = () => Coach.facts(opponents(), shownMarks()).filter((fact) => !s.muted.includes(fact.key))
+const buildAdvice = () => Coach.plan(H[s.hero], s.picks, s.own, s.flags, s.completed, s.boots,
+  opponents(), s.muted, s.explicit, shownMarks(), s.firstLegendary)
+function nextBuy() {
+  if (s.view !== 'aug') return ''
+  const { next, swap, hold } = buildAdvice()
+  const first = swap || next[0]
+  const content = first
+    ? img('i', first.id) + `<span><small>${swap ? '可换下' + esc(I[swap.out].name) : '下一件'}</small><b>${esc(I[first.id].name)}</b><em>${esc(first.why)}</em></span>`
+    : '<span><small>出装</small><b>' + (hold || (Engine.occupied(s.own, s.completed, s.boots) >= 6 ? '装备已满' : '已覆盖常用成装')) + '</b></span>'
+  return btn('nextBuy', content + '<i aria-hidden="true">›</i>', 'nextBuy', 'title="查看完整出装建议"')
+}
 function banner() {
   const h = H[s.hero]
   return `<section class="banner"><div class="wrap ribbon"><div class="hero">${btn('heroPick', img('h', h.id), 'portrait', 'aria-label="切换英雄"')}<div><div class="line"><h1>${h.name}</h1>${btn('heroPick', '换英雄 ⌄', 'ghost')}</div>
   <div class="sub">${h.roles.map(abbr).join(' / ')}　英雄胜率 <strong>${pct(h.wins / h.games)}</strong> · ${fmt(h.games)} 人次</div></div></div>
+  ${nextBuy()}
   <div class="selected"><span>已选强化 <b>${s.picks.length}</b> / 6</span><div class="line slots">${list(s.picks, (id) => btn('unpick:' + id, img('a', id) + '<i>×</i>', 'slot', `aria-label="移除${A[id].name}" title="${A[id].name} · 点击移除"`))}${s.picks.length < 6 ? btn('addPick', '＋', 'slot empty', 'aria-label="补录已选强化"') : ''}</div></div></div></section>`
 }
 function render(top = false) {
@@ -108,14 +129,16 @@ function render(top = false) {
 function switchHero(id, view = 'aug') {
   if (id !== s.hero) {
     if (
-      (s.picks.length || s.own.length || s.offer.length) &&
+      (s.picks.length || s.own.length || s.boots || s.offer.length) &&
       !rootNode.ownerDocument.defaultView.confirm('换英雄将清空当前强化、候选与已购装备。继续吗？')
     )
       return
     Object.assign(s, {
       hero: id,
+      ...emptyScouting(),
       style: 'auto',
       picks: [],
+      boots: '',
       completed: [],
       offer: [],
       own: [],

@@ -129,6 +129,14 @@ internal static partial class SelfTest
     {
         try
         {
+            if (args.Length == 4 && args[1] == "--board-pair")
+            {
+                PublicBoardPair(args[2..]);
+                return 0;
+            }
+            TestLobby();
+            Task.Run(TestBoard).GetAwaiter().GetResult();
+            if (args.Contains("--scouting")) return 0;
             RunParserTests();
             RunWindowTests();
             RunHandTests();

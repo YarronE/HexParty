@@ -31,7 +31,17 @@ internal static class GameReader
         return matching.Count == 1 ? matching[0] : -1;
     }
 
-    public static Draft? Select(JsonElement node)
+    // Only the personal choice list is relevant before assignment. Some clients
+    // keep returning it after assignment, even after a swap. Never merge it
+    // into the public bench or infer choices from another player's intent.
+    public static bool WaitingForCards(JsonElement node)
+    {
+        if (node.Flag("allowSubsetChampionPicks") != true || node.Metric("localPlayerCellId") is not int cell) return false;
+        var self = node.Prop("myTeam").Rows().Where(p => p.Metric("cellId") == cell).Take(2).ToArray();
+        return self.Length == 1 && self[0].Str("championId") == "0" && Catalog.Hero(self[0]) == "";
+    }
+
+    public static Draft? Select(JsonElement node, JsonElement subset = default)
     {
         var cell = node.Metric("localPlayerCellId");
         if (cell == null) return null;
@@ -39,10 +49,17 @@ internal static class GameReader
         var me = team.Where(p => p.Metric("cellId") == cell).ToArray();
         if (me.Length != 1 || team.Length > 5) return null;
         var hero = Catalog.Hero(me[0]);
-        if (hero == "") return null;
         var allies = team.Where(p => p.Metric("cellId") != cell).Select(Catalog.Hero)
             .Where(id => id != "" && id != hero).Distinct().Take(4).ToArray();
-        var bench = node.Prop("benchChampions").Rows().Select(Catalog.Hero)
+        if (hero == "")
+        {
+            if (!WaitingForCards(node)) return null;
+            var ids = subset.Rows().Take(4).Select(v => v.ValueKind == JsonValueKind.Number ? v.ToString() : "").ToArray();
+            if (ids.Length is not (2 or 3) || ids.Any(id => !Catalog.Heroes.Contains(id) || allies.Contains(id)) ||
+                ids.Distinct().Count() != ids.Length) return null;
+            return new("", allies, [], ids);
+        }
+        var bench = node.Flag("benchEnabled") == false ? [] : node.Prop("benchChampions").Rows().Select(Catalog.Hero)
             .Where(id => id != "" && id != hero && !allies.Contains(id)).Distinct().Take(14).ToArray();
         return new(hero, allies, bench);
     }
@@ -65,8 +82,8 @@ internal static class GameReader
         if (side is not ("ORDER" or "CHAOS")) return null;
         var my = roster.Where(p => p.Str("team") == side)
             .OrderByDescending(p => p.Equals(me)).ToArray();
-        var enemies = roster.Where(p => p.Str("team") == (side == "ORDER" ? "CHAOS" : "ORDER"))
-            .Select(Catalog.Hero).ToArray();
+        var opposite = roster.Where(p => p.Str("team") == (side == "ORDER" ? "CHAOS" : "ORDER")).ToArray();
+        var enemies = opposite.Select(Catalog.Hero).ToArray();
         var allies = my.Select(Catalog.Hero).ToArray();
         if (allies.Length is 0 or > 5 || enemies.Length > 5 ||
             allies.Any(string.IsNullOrEmpty) || enemies.Any(string.IsNullOrEmpty) ||
@@ -82,16 +99,58 @@ internal static class GameReader
         {
             "228002" => "1156", "223069" => "1361", "226668" => "2141", _ => ""
         }).Where(Catalog.Cards.ContainsKey).Distinct().ToArray();
-        var own = inventory.Select(x => x switch
+        var boots = inventory.FirstOrDefault(Catalog.Boots.Contains) ?? "";
+        static IEnumerable<string> Finished(IEnumerable<string> ids) => ids.Select(x => x switch
         {
             "3040" => "3003", "3042" => "3004", "3121" => "3119", _ => x
-        }).Where(Catalog.Items.Contains).Distinct().Take(6 - completed.Length).ToArray();
+        }).Where(Catalog.Items.Contains).Distinct();
+        var own = Finished(inventory).Take(6 - completed.Length - (boots == "" ? 0 : 1)).ToArray();
+        // Only the public inventory and a catalog hero ID leave this parser. In
+        // particular, do not treat runes, item IDs or spell IDs as held augments.
+        var opponents = opposite.Select((p, i) => new Opponent(enemies[i],
+            Finished(p.Prop("items").Rows().Take(12).Select(x => x.Str("itemID"))).Take(6).ToArray())).ToArray();
         var players = ReadRows(my, "scores");
-        var end = node.Prop("events").Prop("Events").Rows().LastOrDefault(x => x.Str("EventName") == "GameEnd");
+        var events = node.Prop("events").Prop("Events");
+        var end = events.Rows().LastOrDefault(x => x.Str("EventName") == "GameEnd");
         bool? win = end.Str("Result") switch { "Win" => true, "Lose" or "Loss" => false, _ => null };
         notice = "对局已连接";
+        var last = events.Rows().LastOrDefault();
+        EventAnchor? anchor = last.Metric("EventID") is > 0 and int id &&
+            last.Prop("EventTime").IsNumber(out var at) && at >= 0 && at <= seconds + 2
+            ? new(id, at) : null;
         return new(allies[0], allies, enemies, own, players, seconds, end.ValueKind == JsonValueKind.Object,
-            win, side == "ORDER" ? 100 : 200, completed);
+            win, side == "ORDER" ? 100 : 200, completed, boots, anchor, opponents);
+    }
+
+    // The event endpoint includes the event at the requested index. Bind
+    // the short tail to the same event number AND time as the verified roster.
+    public static bool? EndSince(JsonElement events, Live game)
+    {
+        if (game.Anchor is not { } anchor || game.Ended) return null;
+        bool connected = false;
+        int id = anchor.Id;
+        double at = anchor.Time;
+        bool? result = null;
+        foreach (var row in events.Prop("Events").Rows())
+        {
+            if (row.Metric("EventID") is not int next ||
+                !row.Prop("EventTime").IsNumber(out double time) ||
+                time < at || time > game.Time + 4 || row.Str("EventName") == "GameStart") return null;
+            if (!connected)
+            {
+                if (next != id || time != at) return null;
+                connected = true;
+                continue;
+            }
+            if (next != id + 1 || result.HasValue) return null;
+            id = next;
+            at = time;
+            if (row.Str("EventName") != "GameEnd") continue;
+            if (time < game.Time - 2) return null;
+            result = row.Str("Result") switch { "Win" => true, "Lose" or "Loss" => false, _ => null };
+            if (!result.HasValue) return null;
+        }
+        return result;
     }
 
     private static bool IsNumber(this JsonElement node, out double value)

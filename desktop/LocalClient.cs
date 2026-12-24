@@ -156,7 +156,15 @@ internal sealed class LocalClient : IDisposable
     public async Task<Draft?> GetDraft(CancellationToken token)
     {
         using var json = await Read("lol-champ-select/v1/session", false, token);
-        return json == null ? null : GameReader.Select(json.RootElement);
+        if (json == null) return null;
+        if (!GameReader.WaitingForCards(json.RootElement)) return GameReader.Select(json.RootElement);
+        using var choices = await Read("lol-lobby-team-builder/champ-select/v1/subset-champion-list", false, token);
+        if (choices == null) return null;
+        // Account for the instant between receiving the cards and committing one.
+        using var check = await Read("lol-champ-select/v1/session", false, token);
+        if (check == null || json.RootElement.Metric("localPlayerCellId") != check.RootElement.Metric("localPlayerCellId"))
+            return null;
+        return GameReader.Select(check.RootElement, choices.RootElement);
     }
 
     public async Task<(Live? Live, string Notice)> GetLive(Flow? flow, CancellationToken token)
@@ -165,6 +173,15 @@ internal sealed class LocalClient : IDisposable
         if (json == null) return (null, "");
         var live = GameReader.Current(json.RootElement, flow, out var notice);
         return (live, notice);
+    }
+
+    public async Task<bool?> GetEnd(Live game, CancellationToken token)
+    {
+        if (game.Anchor is not { Id: > 0 } anchor || game.Ended) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(280);
+        using var json = await Read($"liveclientdata/eventdata?eventID={anchor.Id}", true, timeout.Token);
+        return json == null ? null : GameReader.EndSince(json.RootElement, game);
     }
 
     public async Task<Final?> GetResult(long id, Live game, CancellationToken token)

@@ -8,7 +8,7 @@ function toggle(xs, id) {
   else xs.push(id)
 }
 function addOwned(id) {
-  if (!s.own.includes(id) && s.own.length + s.completed.length >= 6) return tell('已记录六件装备，先移除一件。')
+  if (!s.own.includes(id) && Engine.occupied(s.own, s.completed, s.boots) >= 6) return tell('已记录六件装备，先移除一件。')
   toggle(s.own, id)
 }
 function addPicked(id) {
@@ -32,8 +32,9 @@ async function act(action) {
   const [go, v] = action.split(':')
   let top = false
   switch (go) {
+    case 'nextBuy':
     case 'tab':
-      s.view = v
+      s.view = go === 'nextBuy' ? 'items' : v
       top = true
       break
     case 'sources':
@@ -156,10 +157,10 @@ async function act(action) {
       remove(s.pool, v)
       break
     case 'sampleTeam':
-      Object.assign(s, { locked: ['222', '99'], pool: ['54', '111', '117', '45', '67', '62'], mode: 'pool' })
+      Object.assign(s, { draftCurrent: '', draftOffers: [], locked: ['222', '99'], pool: ['54', '111', '117', '45', '67', '62'], mode: 'pool' })
       break
     case 'emptyTeam':
-      Object.assign(s, { locked: [], pool: [], mode: 'lock', teamFilter: '', role: '' })
+      Object.assign(s, { draftCurrent: '', draftOffers: [], locked: [], pool: [], mode: 'lock', teamFilter: '', role: '' })
       break
     case 'plan': {
       const plan = Engine.plans(s.locked, s.pool)[+v]
@@ -168,8 +169,44 @@ async function act(action) {
       top = true
       break
     }
+    case 'inspect':
+      return scoutDialog(v || '')
+    case 'observe':
+    case 'forgetFact': {
+      const [, hero, kind, id] = action.split(':')
+      const table = kind === 'items' ? I : kind === 'augments' ? A : null
+      if (!table || !Object.hasOwn(table, id) || !opponents().some((r) => r.hero === hero)) return
+      let note = s.observations.find((r) => r.hero === hero)
+      if (!note) {
+        note = { hero, items: [], augments: [] }
+        s.observations.push(note)
+      }
+      if (go === 'forgetFact') remove(note[kind], id)
+      else if (!note[kind].includes(id)) {
+        if (note[kind].length >= 6) return tell('这项已记满六条，先移除一条。')
+        note[kind].push(id)
+      }
+      if (pop.open) pop.close()
+      break
+    }
+    case 'dismissMark':
+      if (shownMarks().some((m) => m.key === v)) s.dismissed.push(v)
+      break
+    case 'restoreMarks':
+      s.dismissed = []
+      break
+    case 'muteThreat':
+      if (Object.hasOwn(Engine.issues, v)) toggle(s.muted, v)
+      break
     case 'issue':
       toggle(s.flags, v)
+      if (s.flags.includes(v)) {
+        remove(s.muted, v)
+        if (!s.explicit.includes(v)) s.explicit.push(v)
+      } else {
+        remove(s.explicit, v)
+        if (!s.muted.includes(v)) s.muted.push(v)
+      }
       break
     case 'gear':
       addOwned(v)
@@ -254,10 +291,12 @@ async function act(action) {
       if (!rootNode.ownerDocument.defaultView.confirm('清空这局的候选、阵容、装备和战报？')) return
       loadPlayers([])
       Object.assign(s, {
+        ...emptyScouting(),
         view: 'aug',
         style: 'auto',
         offer: [],
         picks: [],
+        boots: '',
         completed: [],
         own: [],
         flags: [],
@@ -303,6 +342,7 @@ for (const node of [rootNode, pop]) {
       s.teamFilter = el.value
       $('heroesList').innerHTML = heroRows()
     }
+    if (el.id === 'scoutQuery') scoutRows(el.value)
     if (el.id === 'picker') pickerRows(el.value)
     if (el.dataset.field) {
       s.demo = false
@@ -321,6 +361,7 @@ for (const node of [rootNode, pop]) {
   })
   node.addEventListener('keydown', (e) => {
     if (e.isComposing || e.key !== 'Enter') return
+    if (e.target.id === 'scoutQuery') $('scoutChoices').querySelector('button:enabled')?.click()
     if (e.target.id === 'picker') $('choices').querySelector('button:enabled')?.click()
     if (e.target.id === 'heroes') {
       const parts = splitInput(e.target.value)

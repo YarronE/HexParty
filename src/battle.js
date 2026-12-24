@@ -1,8 +1,9 @@
 'use strict'
 function ranked(t = s.rarity) {
+  const threats = knownThreats()
   return Object.values(A)
     .filter((x) => !s.picks.includes(x.id) && (!t || x.rarity === t))
-    .map((x) => ({ ...x, ...Engine.advice(H[s.hero], x.id, s.picks, s.own, s.style) }))
+    .map((x) => ({ ...x, ...Coach.augment(H[s.hero], x.id, s.picks, s.own, s.style, threats) }))
     .sort((a, b) => b.rank - a.rank || b.n - a.n)
 }
 function card(a, idx, best, preview) {
@@ -59,15 +60,99 @@ function teamChips(ids, lock) {
     `<span class="muted">${lock ? '添加朋友已确定的英雄' : '把能换的英雄放在这里'}</span>`
   )
 }
+function draftChoices() {
+  const offered = s.draftOffers.length ? s.draftOffers : s.pool
+  if (!offered.length || s.locked.length >= 5) return ''
+  const current = s.draftCurrent && offered.includes(s.draftCurrent) ? s.draftCurrent : ''
+  const shown = Coach.shortlist(s.locked, offered, current)
+  if (!shown.length) return ''
+  const heading = s.draftOffers.length ? '这轮选谁' : current ? '留谁，换谁' : '从备选里选谁'
+  return `<section class="draft-advice"><div class="spread"><h2>${heading}</h2>
+    <small>${s.locked.length ? '根据 ' + s.locked.length + ' 位队友补位' : '队友尚未确定，先看英雄样本'} · 尚未计入敌方</small></div>
+    <div class="draft-list">${list(shown, (row, i) =>
+      `<div class="draft-option ${!i ? 'leading' : ''}">${img('h', row.id)}
+      <div><small>${row.current ? i === 0 ? '可保留' : '当前' : i === 0 ? '优先考虑' : '备选'} · 样本胜率 ${pct(row.pct)}</small>
+      <div class="line"><b>${H[row.id].name}</b><span>${row.reason}</span></div>${row.trade ? '<small>' + row.trade + '</small>' : ''}</div></div>`)}</div></section>`
+}
+
+let observedHero = ''
+function scoutDialog(hero) {
+  if (!opponents().some((r) => r.hero === hero)) return
+  observedHero = hero
+  modal((H[hero]?.name || '对方') + ' · 补充已看见的内容',
+    searchBox('scoutQuery', '输入装备或强化名称，按回车添加第一项', '') +
+    '<p class="hint">手动记录会保留到本局结束。对方出售装备或转换强化后，可点记录旁边的 × 移除。</p><div id="scoutChoices" class="choices"></div>', 'scoutQuery')
+  scoutRows('')
+}
+function scoutRows(q) {
+  const row = opponents().find((r) => r.hero === observedHero)
+  if (!row) return
+  const candidates = [['augments', A, '强化', 'a'], ['items', I, '装备', 'i']]
+    .flatMap(([kind, table, label, icon]) => Object.values(table).filter((x) => Engine.matches(x, q))
+      .map((x) => ({ ...x, kind, label, icon })))
+    .sort((a, b) => Number(b.name === q) - Number(a.name === q) || Number(b.name.startsWith(q)) - Number(a.name.startsWith(q)))
+  $('scoutChoices').innerHTML = list(candidates.slice(0, 50), (x) =>
+    btn('observe:' + row.hero + ':' + x.kind + ':' + x.id,
+      img(x.icon, x.id) + '<span>' + esc(x.name) + '<small>' + x.label + '</small></span>',
+      'pickHero', row[x.kind].includes(x.id) ? 'disabled' : '')) || '<p class="muted">没有匹配项。</p>'
+}
+
+function boardView() {
+  const marks = shownMarks()
+  if (!marks.length && !s.dismissed.length) return ''
+  return `<div class="seen-marks"><div class="spread"><b>计分板 · 图标推断</b>
+    ${s.dismissed.length ? btn('restoreMarks', '恢复忽略的图标', 'quiet') : ''}</div>
+    <small>按对方计分板行号记录。相同图案只考虑共同效果，悬停可看候选。点 × 纠错。</small>
+    <div class="line">${list(marks, ({ row, ids, key }) => {
+      const label = ids.length === 1 ? A[ids[0]].name : '同图 ' + ids.length + ' 项'
+      const title = ids.map((id) => A[id].name).join(' / ')
+      return btn('dismissMark:' + key, '第' + (row + 1) + '行 · ' + esc(label) + ' ×',
+        'chip', 'title="' + esc(title) + '"')
+    })}</div></div>`
+}
+function counterView(responses) {
+  const rows = opponents()
+  const automatic = rows.some((r) => r.liveItems.length)
+  const cards = rows.some((r) => r.knownCards.length) || shownMarks().length
+  const chips = (row, kind, added) => list(added, (id) => {
+    const table = kind === 'items' ? I : A
+    return btn('forgetFact:' + row.hero + ':' + kind + ':' + id, esc(table[id].name) + ' ×', 'chip',
+      'title="移除手动记录"')
+  })
+  return `<section class="counter-view">
+    <div class="spread"><h2>对面怎么打</h2><small>${automatic ? '已同步成装' : '暂无对手成装数据'} · ${cards ? '已识别可见强化' : '未读到对方强化'}</small></div>
+    <div class="opponents">${list(rows, (r) =>
+      `<div><div class="spread"><b>${r.hero ? img('h', r.hero) + H[r.hero].name : '对方阵容'}</b>${btn('inspect:' + r.hero, '＋ 补充', 'quiet')}</div>
+      <div class="foe-icons">${list(r.liveItems, (id) => '<span title="' + esc(I[id].name) + '">' + img('i', id) + '</span>')}
+      ${list(r.knownCards, (id) => '<span title="' + esc(A[id].name) + '">' + img('a', id) + '</span>')}
+      ${!r.items.length && !r.augments.length ? '<small>暂无记录</small>' : ''}</div>
+      ${r.addedCards.length || r.addedItems.length ? '<div class="foe-manual"><small>补录</small>' + chips(r, 'augments', r.addedCards) + chips(r, 'items', r.addedItems) + '</div>' : ''}</div>`)}</div>
+    ${boardView()}
+    ${responses.length ? '<div class="answers">' + list(responses, (r) => {
+      const examples = r.examples.slice(0, 3).map((e) => (e.visual ? '图标推断 · 第' + (e.row + 1) + '行' : H[e.hero]?.name || '对方') +
+        ' · ' + esc(e.name) + (e.manual ? '（补录）' : '')).join('、')
+      const action = r.owned ? '已有' + I[r.owned].name : r.answer ? '可考虑' + I[r.answer].name : r.suitable ? r.tip : '保持现有路线'
+      return `<div class="answer ${r.muted ? 'dimmed' : ''}"><b>${r.label}</b><div>${examples}<small>${Engine.issues[r.key][1]}</small></div>
+        <span>${r.muted ? '已忽略' : action}</span>${btn('muteThreat:' + r.key, r.muted ? '恢复' : '忽略', 'quiet')}</div>`
+    }) + '</div>' : '<p class="hint">看到明确的回复、双抗、暴击等信息后，这里会列出原因与应对选择。也可补充对方已选的强化。</p>'}
+    </section>`
+}
+function swapView(move) {
+  return `<article class="panel swap"><div class="swap-pair">
+    <div>${img('i', move.out)}<span><small>可换下</small><b>${I[move.out].name}</b></span></div>
+    <span class="gold">→</span><div>${img('i', move.id)}<span><small>可换入 · 总价 ${fmt(I[move.id].price)}</small><b>${I[move.id].name}</b></span></div></div>
+    <div><strong>${esc(move.why)}</strong><small>${move.lost ? move.lost + '。' : ''}保留现装也可以。先看商店里的实际差价，再决定是否出售。</small></div></article>`
+}
+
 function teamView() {
   const { locked, pool } = s,
     base = Engine.team(locked)
   const examples = !locked.length && !pool.length
-  return `<div class="sectionTitle"><h1>这局谁来补位</h1><div class="line">${locked.length ? btn('lineupReport', '带入战报', 'soft') : ''}${examples ? btn('sampleTeam', '试试示例', 'ghost') : btn('emptyTeam', '清空阵容', 'ghost')}${nav({ lock: '锁定英雄', pool: '添加备选' }, s.mode, 'mode')}</div></div>
+  return `${draftChoices()}<div class="sectionTitle"><h1>这局谁来补位</h1><div class="line">${locked.length ? btn('lineupReport', '带入战报', 'soft') : ''}${examples ? btn('sampleTeam', '试试示例', 'ghost') : btn('emptyTeam', '清空阵容', 'ghost')}${nav({ lock: '锁定英雄', pool: '添加备选' }, s.mode, 'mode')}</div></div>
   <section class="panel lineup"><div class="group"><b>已锁定　${locked.length}/5</b><div class="line">${teamChips(locked, true)}</div></div>
   <div class="group"><b>备选池　${pool.length}/15</b><div class="line">${teamChips(pool, false)}</div></div>
   <div class="summary"><span>阵容覆盖 <b class="gold">${base.score} / 100</b></span>${list(Object.entries(Engine.functions), ([k, v]) => `<span class="${base.count[k] ? 'good' : 'muted'}">${base.count[k] ? '✓ ' + v : '缺' + v}</span>`)}${btn('sources', '怎么算', 'quiet')}</div></section>
-  ${pool.length && locked.length < 5 ? planView() : locked.length === 5 ? '<p class="notice">五人已就位。' + teamHint(base) + '</p>' : ''}
+  ${!s.draftOffers.length && pool.length && locked.length < 5 ? planView() : locked.length === 5 ? '<p class="notice">五人已就位。' + teamHint(base) + '</p>' : ''}
   <div class="sectionTitle tableHead"><div class="line"><h2>英雄推荐</h2>${searchBox('heroes', '名称、外号或首字母', s.teamFilter)}</div>
   ${nav({ '': '全部', ...Engine.labels }, s.role, 'role')}</div>
   <div class="hint">按补位能力和样本胜率排列。点头像查强化与出装，支持用空格分隔多个英雄后按回车。</div><div id="heroesList" class="heroList">${heroRows()}</div>`
@@ -157,8 +242,9 @@ function itemButton(id) {
 }
 function itemView() {
   const h = H[s.hero]
-  const { next, alternatives } = Engine.nextItems(h, s.picks, s.own, s.flags, s.completed)
-  const count = s.own.length + s.completed.length
+  const { next, alternatives, swap, responses, hold } = buildAdvice()
+  const count = Engine.occupied(s.own, s.completed, s.boots)
+  const shoe = Object.hasOwn(Engine.boots, s.boots) ? Engine.boots[s.boots] : ''
   const builds = h.builds
     .map((b, i) => ({ ...b, i, match: b.items.filter((id) => s.own.includes(id)).length }))
     .sort((a, b) => b.match - a.match)
@@ -167,8 +253,9 @@ function itemView() {
     .sort((a, b) => b[1][0] - a[1][0])
     .slice(0, 2)
   const fate = `<details class="panel" ${s.picks.includes('3081') ? 'open' : ''}><summary>命运之武器 · 首件参考</summary><div class="plans">${list(h.fate, (x) => `<div>${itemButton(x.item)}<p>${x.style === '不拆' ? '全流派' : x.style} · ${fmt(x.games)} 人次</p></div>`) || '<p>该英雄缺少达标的首件样本。</p>'}</div></details>`
-  return `<div class="sectionTitle"><h2>接下来买什么</h2><span class="muted">${s.picks.length ? '结合 ' + s.picks.length + ' 项已选强化' : '结合成装和阵容'}</span></div>
-  <section class="nextGear">${list(next, (x, i) => `<article class="panel"><b class="gold">${i === 0 ? '下一件' : '再考虑'}</b>${itemButton(x.id)}<span>${x.reasons.join(' · ')}</span></article>`) || '<p class="hint">' + (count >= 6 ? '已记录六件成装。' : '没有更多适用的装备。') + '</p>'}</section>
+  return `<div class="sectionTitle"><h2>${count >= 6 ? '满装以后怎么换' : '接下来买什么'}</h2><span class="muted">${s.picks.length ? '结合 ' + s.picks.length + ' 项已选强化' : '结合成装和阵容'}</span></div>
+  <section class="nextGear">${swap ? swapView(swap) : list(next, (x, i) => `<article class="panel"><b class="gold">${i === 0 ? '下一件' : '再考虑'}</b>${itemButton(x.id)}<span>${x.reasons.join(' · ')}</span></article>`) || '<p class="hint">' + (hold || (count >= 6 ? '六个装备格已满。目前没有明显更合适的替换，建议先保留现装。' : '没有更多适用的装备。')) + '</p>'}</section>
+  ${counterView(responses)}
   <div class="sectionTitle"><h2>常用三件套</h2><span class="muted">点击装备标记已买 · 再点移除</span></div>
   <section class="plans">${list(
     builds,
@@ -178,7 +265,7 @@ function itemView() {
     <div class="path">${list(b.items, itemButton)}</div>${b.items.some((i) => Engine.conflicts(i, s.own, s.picks)) ? '<small class="warn">与已购装备互斥，需调整路线。</small>' : ''}
     <small>${h.id === '234' || !b.ordered ? '组合统计，展示顺序供参考' : '按前三件传说装备的顺序统计'}</small></article>`,
   )}</section>
-  <div class="line bag"><b>已买 ${count}/6</b>${list(s.completed, (id) => `<span class="good">${Engine.questItems[id]} · 任务完成</span>`)}${list(s.own, (id) => btn('gear:' + id, img('i', id) + I[id].name + ' ×', 'chip'))}${count < 6 ? btn('owned', '＋ 补录装备', 'ghost') : ''}</div>
+  <div class="line bag"><b>已买 ${count}/6</b>${shoe ? '<span class="good">' + shoe + ' · 已穿戴</span>' : ''}${list(s.completed, (id) => `<span class="good">${Engine.questItems[id]} · 任务完成</span>`)}${list(s.own, (id) => btn('gear:' + id, img('i', id) + I[id].name + ' ×', 'chip'))}${count < 6 ? btn('owned', '＋ 补录装备', 'ghost') : ''}</div>
   ${fate}
   <div class="sectionTitle"><h2>按局势选装备</h2><div class="seg">${list(Object.entries(Engine.issues), ([id, [name]]) => btn('issue:' + id, name, s.flags.includes(id) ? 'on' : '', `aria-pressed="${s.flags.includes(id)}"`))}</div></div>
   ${s.flags.length ? `<p class="notice">${s.flags.map((i) => Engine.issues[i][1]).join(' ')}</p>` : ''}

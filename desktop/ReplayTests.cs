@@ -12,7 +12,7 @@ internal static partial class SelfTest
         internal readonly GameWindow Window = new(713, new Rectangle(-1920, -120, 1920, 1080));
         public volatile bool Focus = true;
         public volatile int Scene, Button = -1, Observed = -9;
-        public int Reads, Polls;
+        public int Reads, Polls, Checks, FadeFrames;
         public volatile bool Delaying;
 
         public GameWindow? Foreground() => Focus ? Window : null;
@@ -21,6 +21,24 @@ internal static partial class SelfTest
         public HandReading Read(GameWindow window, CardReader reader, int activeSlots)
         {
             int phase = Scene;
+            if (phase == 6)
+            {
+                // A synthetic exit animation: initially dark, briefly lit on the right,
+                // then sustained disappearance. No simulated button is pressed.
+                var frame = Interlocked.Increment(ref FadeFrames);
+                var size = window.Area.Size;
+                return reader.FromWindow(size, activeSlots, box =>
+                {
+                    var image = new Bitmap(box.Width, box.Height);
+                    using var g = Graphics.FromImage(image);
+                    var selected = box == CardReader.Region(size, 2, 3);
+                    int tone = selected && frame is 2 or 3 or 4 ? 117 : 29;
+                    g.Clear(Color.FromArgb(tone, tone, tone));
+                    using var brush = new SolidBrush(Color.FromArgb(tone + 18, tone + 18, tone + 18));
+                    g.FillRectangle(brush, 0, 0, box.Width / 4, box.Height);
+                    return image;
+                });
+            }
             int stage = phase switch { 2 => 1, 4 or 5 => 2, _ => 0 };
             var names = phase == 3 ? Array.Empty<string>() :
                 Sample.Deck(stage, phase is 1 or 5).Select(x => Catalog.Cards[x]).ToArray();
@@ -31,6 +49,12 @@ internal static partial class SelfTest
                 Thread.Sleep(350); // Stale result from the previous offer must never arm it.
             }
             return result;
+        }
+
+        public Hit ExitSlot(GameWindow window, int count)
+        {
+            Interlocked.Increment(ref Checks);
+            return Current(window) && Scene == 6 && count == 3 ? Hit.Right : Hit.Outside;
         }
 
         public Update? Poll(GameWindow window, HandTracker hand)
@@ -137,6 +161,27 @@ internal static partial class SelfTest
             var fourth = events.Single(x => x.Kind == "chosen" && x.Round == round);
             Check(fourth.Slot == 3 && fourth.Cards!.SequenceEqual(Sample.Deck(2, true)), "correct four-card offer");
             Check(events.Count(e => e.Kind == "chosen") == 2, "one selection per clicked hand");
+            Check(feed.Checks == 0, "ordinary clicks never read exit position");
+            round++;
+            feed.Scene = 0;
+            feed.Button = -1;
+            await WaitFor(() => Matches(0, false) && feed.Observed == -1, "released baseline for visual hand");
+            feed.Scene = 1;
+            feed.Button = -3;
+            await WaitFor(() => Matches(0, true) && feed.Observed == -3, "reroll with no button transition");
+            feed.Scene = 6;
+            await WaitFor(() => events.Any(x => x.Kind == "chosen" && x.Round == round), "visual confirmation through real title crops");
+            var visual = events.Single(x => x.Kind == "chosen" && x.Round == round);
+            Check(visual.Visual && visual.Slot == 2 && feed.Checks == 1 &&
+                visual.Cards!.SequenceEqual(Sample.Deck(0, true)), "one visual choice from the new hand");
+            feed.Scene = 2;
+            await WaitFor(() => Matches(1, false), "new offer after visual confirmation");
+            vision.SetRecording(false);
+            Interlocked.Exchange(ref feed.FadeFrames, 0);
+            feed.Scene = 6;
+            await WaitFor(() => feed.FadeFrames >= 5, "opted-out close animation");
+            Check(feed.Checks == 1 && events.Count(x => x.Kind == "chosen") == 3, "disabled exit observation");
+            Console.WriteLine("PASS visual reroll, delayed exit flash, one slot check, next hand and opt-out through vision loop");
             Console.WriteLine($"PASS vision loop, 3/4 cards, first and middle rerolls, stalled OCR, foreground loss, opt-out, new game; simulated reroll {delay} ms");
         }
         finally

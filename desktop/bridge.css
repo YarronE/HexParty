@@ -30,6 +30,26 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.hp-previous {
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+.hp-missed {
+  padding: 9px 0 12px;
+  border-top: 1px solid #233949;
+  color: #c4d4df;
+  max-height: 230px;
+  overflow-y: auto;
+}
+.hp-missed .line {
+  flex-wrap: wrap;
+  margin-top: 7px;
+}
+.hp-missed button {
+  font-size: 13px;
+  min-height: 30px;
+  padding: 4px 12px;
+}
 .hp-status i {
   background: #66f2cc;
   border-radius: 50%;
@@ -94,9 +114,17 @@
   margin-left: auto;
   padding-right: 12px;
 }
+.hp-view-switch {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 .hp-preview {
   width: 100%;
-  height: auto;
+  max-height: 62vh;
+  object-fit: contain;
+  object-position: center top;
+  background: #060f19;
 }
 dialog:has(.hp-preview) {
   width: min(1140px, 95vw);

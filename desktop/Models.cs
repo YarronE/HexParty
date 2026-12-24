@@ -32,7 +32,11 @@ internal static class Catalog
 {
     public static readonly Dictionary<string, string> Cards = new();
     public static readonly HashSet<string> Heroes = new();
+    public static readonly Dictionary<string, string> HeroNames = new();
+    public static readonly Dictionary<string, (int Tile, string Tier)> Marks = new();
     public static readonly HashSet<string> Items = new();
+    public static readonly Dictionary<string, (string Name, int Price, int Tile)> Gear = new();
+    public static readonly HashSet<string> Boots = new();
     private static readonly Dictionary<string, string> ByName = new(StringComparer.OrdinalIgnoreCase);
     private static string Key(string value) => new(value.Where(char.IsLetterOrDigit).ToArray());
     static Catalog()
@@ -43,6 +47,7 @@ internal static class Catalog
         {
             var id = h.Str("id");
             Heroes.Add(id);
+            HeroNames[id] = h.Prop("names")[0].GetString()!;
             foreach (var name in h.Prop("names").Rows())
             {
                 var key = Key(name.GetString()!);
@@ -50,9 +55,21 @@ internal static class Catalog
                 if (!ByName.TryAdd(key, id) && ByName[key] != id) ByName[key] = "";
             }
         }
+        foreach (var mark in doc.RootElement.Prop("symbols").Rows())
+            Marks.Add(mark.Str("id"), (Heroes.Count + Marks.Count, mark.Str("rarity")));
         foreach (var i in doc.RootElement.Prop("items").Rows()) Items.Add(i.GetString()!);
+        foreach (var item in doc.RootElement.Prop("gear").Rows())
+            Gear.Add(item.Str("id"), (item.Str("name"), item.Prop("price").GetInt32(), Gear.Count));
+        foreach (var shoe in doc.RootElement.Prop("boots").Rows()) Boots.Add(shoe.GetString()!);
         foreach (var card in doc.RootElement.Prop("cards").EnumerateObject())
             Cards.Add(card.Name, card.Value.GetString()!);
+    }
+
+    internal static string DraftHero(Title result)
+    {
+        var name = Key(result.Text);
+        if (name.Length == 0 || result.Confidence < (name.Length == 1 ? .96f : .82f)) return "";
+        return ByName.TryGetValue(name, out var id) ? id : "";
     }
 
     public static string Hero(JsonElement p)
@@ -94,7 +111,8 @@ internal static class Fields
 
 internal sealed record Player(string Hero, int K, int D, int A, int? Hit = null, int? Tank = null,
     int? Save = null, int? Cc = null);
-internal sealed record Draft(string Hero, string[] Allies, string[] Bench);
+internal sealed record Draft(string Hero, string[] Allies, string[] Bench, string[]? Offers = null);
+internal sealed record Opponent(string Hero, string[] Items, string[]? Augments = null);
 internal sealed record Flow(string Phase, long Game, long Queue, string Mode)
 {
     public bool Mayhem => Queue is 2400 or 2401 or 2403 or 2405 or 2410 or 2450 or 3240 or 3270 or 3280 || Mode == "KIWI";
@@ -107,8 +125,10 @@ internal sealed record Flow(string Phase, long Game, long Queue, string Mode)
         return new(node.Str("phase"), data.Id("gameId"), queue.Id("id"), queue.Str("gameMode"));
     }
 }
+internal readonly record struct EventAnchor(int Id, double Time);
 internal sealed record Live(string Hero, string[] Allies, string[] Enemies, string[] Items,
-    Player[] Players, double Time, bool Ended, bool? Win, int Team, string[]? Completed = null);
+    Player[] Players, double Time, bool Ended, bool? Win, int Team, string[]? Completed = null, string Boots = "",
+    [property: JsonIgnore] EventAnchor? Anchor = null, Opponent[]? Opponents = null);
 
 internal sealed record Final(Player[] Players, bool? Win, string Source, string[]? Augments = null);
 
@@ -116,14 +136,23 @@ internal sealed record Final(Player[] Players, bool? Win, string Source, string[
 internal sealed record Update(string Kind, string Hero = "", string[]? Allies = null, string[]? Enemies = null,
     string[]? Items = null, string[]? Cards = null, string[]? Bench = null, Final? Report = null,
     string Status = "", bool Preview = false, int Frame = 0, long Round = 0,
-    long Offer = 0, int Slot = -1, [property: JsonIgnore] long Lease = 0, string[]? Completed = null);
+    long Offer = 0, int Slot = -1, [property: JsonIgnore] long Lease = 0, string[]? Completed = null,
+    string Boots = "", bool Visual = false, Opponent[]? Opponents = null, string[]? Offers = null,
+    BoardMark[]? Board = null);
 
+internal sealed record DraftLine(string Id, string Reason);
 internal sealed record Advice(string Title, string Tag, string Reason, bool Highlight);
 internal sealed record Hud(string Hero, string Ally, string Enemy, string Build, Advice[] Cards,
-    string Picks = "", string Why = "")
+    string Picks = "", string Why = "", string[]? Gear = null, string Sell = "", string Counter = "", string Keep = "",
+    DraftLine[]? Draft = null)
 {
-    public bool Valid() => Hero?.Length is > 0 and < 32 && Ally?.Length < 72 && Enemy?.Length < 72 &&
+    public bool Valid() => Draft == null && Hero?.Length is > 0 and < 32 && Ally?.Length < 72 && Enemy?.Length < 72 &&
         Build?.Length < 96 && Picks?.Length < 128 && Why?.Length < 96 &&
+        Sell != null && (Sell == "" || Catalog.Items.Contains(Sell) &&
+            Gear is { Length: 1 } && Gear[0] != Sell) &&
+        Counter?.Length < 96 && Keep?.Length < 80 &&
+        Gear is { Length: <= 2 } && Gear.Distinct().Count() == Gear.Length &&
+        Gear.All(id => id != null && Catalog.Gear.ContainsKey(id)) &&
         Cards?.Length is 0 or 3 or 4 && Cards.All(c => c != null &&
         c.Title?.Length is > 0 and < 32 && c.Tag?.Length < 36 && c.Reason?.Length < 160);
 }

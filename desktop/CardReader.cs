@@ -79,7 +79,9 @@ internal sealed class CardReader : IDisposable
 
     // Only title crops enter this method. A sparse light-on-dark line near the
     // center of every slot must exist before running neural inference.
-    private static Rectangle? Bounds(Bitmap source, out int fingerprint, out bool hasScene)
+    private readonly record struct Strip(bool Scene, int Median, int InkPerThousand);
+
+    private static Rectangle? Bounds(Bitmap source, out int fingerprint, out Strip strip)
     {
         var width = source.Width;
         var height = source.Height;
@@ -92,6 +94,8 @@ internal sealed class CardReader : IDisposable
         hash.AddBytes(pixels);
         fingerprint = hash.ToHashCode();
         int[] rows = new int[height], cols = new int[width];
+        Span<int> levels = stackalloc int[64];
+        levels.Clear();
         int ink = 0, dark = 0, lit = 0, lowest = 766, highest = -1;
         for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
@@ -99,6 +103,7 @@ internal sealed class CardReader : IDisposable
                 var i = y * data.Stride + x * 4;
                 int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
                 int light = b + g + r;
+                levels[light / 12]++;
                 if (light > 42) lit++;
                 lowest = Math.Min(light, lowest);
                 highest = Math.Max(light, highest);
@@ -107,7 +112,10 @@ internal sealed class CardReader : IDisposable
                 ink++;
                 rows[y]++;
             }
-        hasScene = lit > width * height / 6 && highest - lowest >= 36;
+        int half = width * height / 2, level = 0;
+        while (level < 63 && (half -= levels[level]) > 0) level++;
+        strip = new(lit > width * height / 6 && highest - lowest >= 36,
+            level * 4 + 2, ink * 1000 / (width * height));
         if (dark < width * height * .52 || ink < width * height * .006 || ink > width * height * .315) return null;
         var minRow = Math.Max(2, height / 16);
         int top = -1, bottom = -1;
@@ -214,26 +222,44 @@ internal sealed class CardReader : IDisposable
     private readonly Seen?[][] cache = [new Seen?[3], new Seen?[4]];
     internal void ClearCache() { foreach (var group in cache) Array.Clear(group); }
 
-    internal string[] Identify(Bitmap[] slots) => Identify(slots, out _);
-    private string[] Identify(Bitmap[] slots, out bool disappeared)
+    internal string[] Identify(Bitmap[] slots) => Identify(slots, out _, out _, out _, out _);
+    private string[] Identify(Bitmap[] slots, out bool disappeared, out int flash, out bool scene, out int dimmed)
     {
-        disappeared = false;
+        dimmed = 0;
+        disappeared = scene = false;
+        flash = -1;
         int count = slots.Length;
         if (count is not (3 or 4)) return [];
         var recent = cache[count - 3];
         var regions = new Rectangle?[count];
         var prints = new int[count];
+        var strips = new Strip[count];
         int lines = 0, scenes = 0;
         for (int i = 0; i < count; i++)
         {
-            regions[i] = Bounds(slots[i], out prints[i], out bool scene);
+            regions[i] = Bounds(slots[i], out prints[i], out strips[i]);
             if (regions[i] != null) lines++;
-            if (scene) scenes++;
+            if (strips[i].Scene) scenes++;
         }
         if (lines != count)
         {
             // OCR misses, black frames and one-card rerolls are not a panel exit.
             disappeared = lines == 0 && scenes == count;
+            // The first instant of a choice can light one strip while the other
+            // titles fade to dark. A single flash alone never proves a pick.
+            // One moving object underneath the fading panel can briefly look
+            // like a text line. This cannot START an exit, only continue one.
+            scene = lines <= 1 && scenes == count;
+            if (scene)
+            {
+                for (int i = 0; i < count; i++)
+                    if (strips[i].Median < 70) dimmed |= 1 << i;
+                var hot = Array.FindIndex(strips, s => s.Median >= 90);
+                if (hot >= 0 && strips.Any(s => s.Median is >= 10 and <= 52 && s.InkPerThousand <= 12) &&
+                    strips.Where((_, i) => i != hot).All(s =>
+                        s.Median <= 86 && strips[hot].Median - s.Median >= 48))
+                    flash = hot;
+            }
             Array.Clear(recent);
             return [];
         }
@@ -307,8 +333,8 @@ internal sealed class CardReader : IDisposable
 
     public HandReading Read(Bitmap[] slots)
     {
-        var ids = Identify(slots, out bool gone);
-        return new(ids.All(id => id != "") && ids.Distinct().Count() == slots.Length ? ids : [], gone);
+        var ids = Identify(slots, out bool gone, out int flash, out bool scene, out int dimmed);
+        return new(ids.All(id => id != "") && ids.Distinct().Count() == slots.Length ? ids : [], gone, flash, scene, dimmed);
     }
     public string[] Scan(Bitmap[] slots) => Read(slots).Cards;
 

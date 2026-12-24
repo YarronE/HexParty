@@ -12,17 +12,19 @@ internal sealed partial class MainWindow : Form
     private readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(5, 13, 22) };
     private CoreWebView2 Browser => web.CoreWebView2;
     private readonly System.Windows.Forms.Timer ticker = new() { Interval = 95 };
-    private readonly GlassPanel[] panels = Enumerable.Range(0, 5).Select(i => new GlassPanel(i)).ToArray();
+    private readonly GlassPanel[] panels = Enumerable.Range(0, OverlayArt.PanelCount).Select(i => new GlassPanel(i)).ToArray();
     private readonly bool smoke;
     private int frame, epoch;
-    private long activeRound = -1, activeOffer, usedOffer = -1;
+    private long activeRound = -1, activeOffer, usedOffer = -1, gearResumeAt;
     private string[] lastOffer = [];
     private GameWindow? lastWindow;
     private bool ready, sample, reroll, overlay = true, paused, closing, hotkey = true;
-    private bool autoRecord = true;
+    private bool autoRecord = true, observe = true;
+    private BoardVision? boardVision;
     private CancellationTokenSource? lifetime;
     private Vision? vision;
     private Hud? hud;
+    private Update? draftView;
     private string[] offered = [];
     private int externalRequests, rejected;
     public int ExitCode { get; private set; }
@@ -35,7 +37,7 @@ internal sealed partial class MainWindow : Form
     {
         smoke = test;
         ExitCode = test ? 1 : 0;
-        Text = "海克斯开黑局   ·   HexParty";
+        Text = "海克斯开黑局   ·   HexParty " + Application.ProductVersion;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = test ? FormStartPosition.Manual : FormStartPosition.CenterScreen;
         MinimumSize = new Size(880, 630);
@@ -142,31 +144,42 @@ internal sealed partial class MainWindow : Form
         if (!closing) Browser.PostWebMessageAsJson(JsonSerializer.Serialize(message, Assets.Json));
     }
 
-    private void Settings() => Post(new { kind = "settings", paused, overlay, autoRecord, hotkey, unavailable = unavailable.Order().ToArray() });
+    private void Settings() => Post(new { kind = "settings", paused, overlay, autoRecord, observe, hotkey, unavailable = unavailable.Order().ToArray() });
 
     private void Deliver(Update message)
     {
         if (closing || message.Preview != sample ||
             message.Kind == "report" && activeRound >= 0 && message.Round != activeRound) return;
+        if (message.Kind == "draft" && message.Visual && !sample &&
+            (!observe || boardVision?.Revision != message.Lease)) return;
+        if (message.Kind == "board" && (message.Round != activeRound || message.Board == null ||
+            !sample && message.Board.Length != 0 && (!observe || vision?.Active != true ||
+                boardVision?.Revision != message.Lease))) return;
         if (message.Kind is "status" or "draft" or "report") activeRound = -1;
         if (message.Kind is "start" or "live") activeRound = message.Round;
-        if (message.Kind is "cards" or "chosen" or "vision" &&
+        if (message.Kind is "cards" or "chosen" or "unconfirmed" or "vision" &&
             (message.Round != activeRound || !sample && (vision == null || message.Lease != vision.Revision ||
              !vision.Active && message.Cards is { Length: > 0 }))) return;
+        if (message.Kind is "status" or "draft" or "report" or "start" or "live")
+            draftView = message.Kind == "draft" ? message : null;
         if (message.Kind is "status" or "draft" or "report" or "start")
         {
             offered = lastOffer = [];
             usedOffer = -1;
-            activeOffer = 0;
+            activeOffer = gearResumeAt = 0;
             hud = null;
             HidePanels();
         }
+        if (message.Kind == "unconfirmed" && (!autoRecord || message.Offer != activeOffer ||
+            usedOffer == message.Offer || message.Cards is not { Length: 3 or 4 } pending ||
+            !pending.SequenceEqual(lastOffer) || offered.Length != 0)) return;
         if (message.Kind == "chosen")
         {
             if (message.Slot < 0 || message.Slot >= lastOffer.Length || message.Offer != activeOffer || usedOffer == message.Offer ||
                 message.Cards is not { Length: 3 or 4 } chosen || !chosen.SequenceEqual(lastOffer)) return;
             usedOffer = message.Offer;
             lastOffer = offered = [];
+            gearResumeAt = 0;
             hud = null;
             HidePanels();
         }
@@ -179,9 +192,12 @@ internal sealed partial class MainWindow : Form
                 lastOffer = cards;
                 activeOffer = message.Offer;
             }
+            // A short OCR gap also happens while a single card is being rerolled.
+            // Do not flash the previous build until the choice has settled.
+            if (cards.Length == 0 && offered.Length > 0) gearResumeAt = Environment.TickCount64 + 520;
             offered = cards;
             if (hud != null) hud = hud with { Cards = [] };
-            foreach (var panel in panels.Skip(1)) panel.Hide();
+            foreach (var panel in panels.Skip(1)) panel.Withdraw();
         }
         if (message.Kind != "vision") frame++;
         Post(message with { Frame = frame });
@@ -203,12 +219,15 @@ internal sealed partial class MainWindow : Form
         }
         var scanner = vision = new Vision(Dispatch);
         scanner.SetRecording(autoRecord);
-        var monitor = new GameMonitor(Dispatch, scanner.SetActive);
+        var board = boardVision = new BoardVision(Dispatch, () => scanner.Active);
+        board.Enable(observe);
+        var monitor = new GameMonitor(Dispatch, scanner.SetActive, board);
         async Task Poll()
         {
             try
             {
-                var tasks = new[] { Task.Run(() => scanner.Run(token)), Task.Run(() => monitor.Run(token)) };
+                var tasks = new[] { Task.Run(() => scanner.Run(token)), Task.Run(() => monitor.Run(token)),
+                    Task.Run(() => board.Run(token)) };
                 await Task.WhenAny(tasks);
                 if (!token.IsCancellationRequested) source.Cancel();
                 await Task.WhenAll(tasks);
@@ -239,8 +258,11 @@ internal sealed partial class MainWindow : Form
         vision?.SetActive(false, -1);
         lifetime?.Cancel();
         vision = null;
+        boardVision?.Enable(false);
+        boardVision = null;
         lifetime = null;
         activeRound = -1;
+        draftView = null;
         lastWindow = null;
         hud = null;
         offered = lastOffer = [];
@@ -275,6 +297,14 @@ internal sealed partial class MainWindow : Form
                     if (!paused) StartMonitor();
                     break;
                 case "toggle": Toggle(); break;
+                case "observe" when !sample:
+                    observe = !observe;
+                    boardVision?.Enable(observe);
+                    if (!observe && activeRound >= 0) Deliver(new("board", Round: activeRound, Board: []));
+                    if (!observe && draftView?.Visual == true)
+                        Deliver(new("status", Status: "已关闭选人和计分板画面识别"));
+                    Settings();
+                    break;
                 case "record" when !sample:
                     autoRecord = !autoRecord;
                     vision?.SetRecording(autoRecord);
@@ -317,18 +347,34 @@ internal sealed partial class MainWindow : Form
                     Settings();
                     StartMonitor();
                     break;
-                case "hud" when payload.Metric("frame") == frame:
+                case "draftHud" when payload.Metric("frame") == frame && draftView != null:
+                    var options = draftView.Offers is { Length: > 0 } choices
+                        ? choices : [draftView.Hero, ..draftView.Bench ?? []];
+                    var lines = payload.Prop("tips").Deserialize<DraftLine[]>(Assets.Json);
+                    if (lines is not { Length: >= 1 and <= 3 } ||
+                        lines.Any(x => x == null || x.Id == null || !Catalog.Heroes.Contains(x.Id) ||
+                            !options.Contains(x.Id) || x.Reason?.Length is not (> 0 and < 48)) ||
+                        lines.Select(x => x.Id).Distinct().Count() != lines.Length) return;
+                    hud = new(draftView.Hero, "", "", "", [], Draft: lines);
+                    break;
+                case "hud" when payload.Metric("frame") == frame && draftView == null:
                     var model = payload.Prop("hud").Deserialize<Hud>(Assets.Json);
                     if (model == null || !model.Valid()) return;
                     if (model.Cards.Length >= 3 && !model.Cards.Select(c => c.Title)
                         .SequenceEqual(offered.Select(id => Catalog.Cards[id]))) return;
                     hud = model;
-                    if (sample && model.Cards.Length >= 3)
+                    if (sample && !watching)
                     {
-                        using var preview = OverlayArt.Preview(model);
-                        using var bytes = new MemoryStream();
-                        preview.Save(bytes, ImageFormat.Png);
-                        Post(new { kind = "previewImage", frame, image = Convert.ToBase64String(bytes.ToArray()) });
+                        static string PreviewImage(Hud source)
+                        {
+                            using var preview = OverlayArt.Preview(source);
+                            using var bytes = new MemoryStream();
+                            preview.Save(bytes, ImageFormat.Png);
+                            return Convert.ToBase64String(bytes.ToArray());
+                        }
+                        var gear = PreviewImage(model with { Cards = [] });
+                        var image = model.Cards.Length >= 3 ? PreviewImage(model) : "";
+                        Post(new { kind = "previewImage", frame, image, gear });
                     }
                     break;
                 case "save" when ready && payload.ValueKind == JsonValueKind.String:
@@ -420,6 +466,14 @@ internal sealed partial class MainWindow : Form
         void Label(string text) => Post(new { kind = "watch", status = text, preview = true });
         try
         {
+            Label("阵容还缺持续输出，看看初选建议");
+            Deliver(Sample.Draft() with { Hero = "", Bench = [], Offers = ["222", "45", "32"] });
+            await Hold();
+            if (!Valid()) return;
+            Label("选了金克丝，和公共备选再比较一次");
+            Deliver(Sample.Draft());
+            await Hold();
+            if (!Valid()) return;
             Label("先看三张黄金强化");
             Deliver(Sample.Play());
             await DemoHand(false);
@@ -444,6 +498,21 @@ internal sealed partial class MainWindow : Form
             if (!Valid()) return;
             Label("两件成装已买，推荐随已选强化更新");
             Post(new { kind = "watchItems", preview = true });
+            await Hold();
+            if (!Valid()) return;
+            Deliver(new("cards", Cards: [], Offer: activeOffer, Preview: true));
+            var packed = Sample.Play() with { Kind = "live", Items = ["6676", "3031", "3153", "3085", "3072"],
+                Boots = "3006", Opponents = [new("32", ["3075", "3143"])] };
+            Label("六格已满，阿木木堆护甲，比较换装收益");
+            Deliver(packed);
+            await Hold();
+            if (!Valid()) return;
+            Label("又看见回复强化，换成同时提供重伤和穿透的装备");
+            Deliver(new("board", Board: [new(1, 0, ["1060"]), new(2, 1, ["1322", "1328"])], Preview: true));
+            await Hold();
+            if (!Valid()) return;
+            Label("重伤和穿透都已覆盖，保留现装");
+            Deliver(packed with { Items = ["6676", "3031", "3153", "3085", "3033"] });
             await Hold();
             if (Valid()) Deliver(Sample.End());
         }
@@ -514,7 +583,8 @@ internal sealed partial class MainWindow : Form
     }
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == 0x312 && vision?.Active == true && WindowLocator.Foreground() != null)
+        if (m.Msg == 0x312 && (vision?.Active == true && WindowLocator.Foreground() != null ||
+            draftView != null && WindowLocator.Client() != null))
         {
             var id = m.WParam.ToInt32() - 1;
             if (id == 0) Toggle();
@@ -532,12 +602,20 @@ internal sealed partial class MainWindow : Form
 
     private void HidePanels()
     {
-        foreach (var panel in panels) if (panel.Visible) panel.Hide();
+        foreach (var panel in panels) panel.Withdraw();
+    }
+
+    private bool PanelReady(Size size, int i, Hud model)
+    {
+        if (model.Draft != null) return i == OverlayArt.GearPanel;
+        if (i == OverlayArt.GearPanel && (offered.Length != 0 || Environment.TickCount64 < gearResumeAt)) return false;
+        return OverlayArt.CanShow(size, i, model.Cards.Length, model.Gear?.Length ?? 0);
     }
 
     private void DrawOverlay()
     {
-        var front = vision?.Active == true ? WindowLocator.Foreground() : null;
+        var front = vision?.Active == true ? WindowLocator.Foreground() :
+            draftView != null && hud?.Draft != null ? WindowLocator.Client() : null;
         if (lastWindow != front)
         {
             if (lastWindow != null)
@@ -554,10 +632,15 @@ internal sealed partial class MainWindow : Form
             HidePanels();
             return;
         }
+        PresentPanels(front.Value.Area, hud);
+    }
+
+    private void PresentPanels(Rectangle area, Hud model)
+    {
         for (var i = 0; i < panels.Length; i++)
         {
-            if (OverlayArt.CanShow(front.Value.Area.Size, i, hud.Cards.Length)) panels[i].Present(front.Value.Area, hud);
-            else if (panels[i].Visible) panels[i].Hide();
+            if (PanelReady(area.Size, i, model)) panels[i].Present(area, model);
+            else panels[i].Withdraw();
         }
     }
 

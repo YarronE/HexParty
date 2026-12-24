@@ -29,7 +29,7 @@ internal static class Sample
     });
 
     public static JsonElement Response(bool end = false, bool reversed = false, bool ambiguous = false,
-        string mode = "KIWI", double time = 994, bool rawName = true, int[]? inventory = null)
+        string mode = "KIWI", double time = 994, bool rawName = true, int[]? inventory = null, int[]? opponentItems = null)
     {
         var rows = Home.Concat(Away).Select((id, i) =>
         {
@@ -42,7 +42,8 @@ internal static class Sample
                 rawChampionName = i == 0 && rawName ? "game_character_displayname_Jinx" : "",
                 championName = i == 0 ? "金克丝" : "",
                 championId = i == 0 ? 0 : int.Parse(id),
-                items = (i == 0 && inventory != null ? inventory : [6676, 2003]).Select(itemID => new { itemID }),
+                items = (i == 0 && inventory != null ? inventory :
+                    i == 5 && opponentItems != null ? opponentItems : [6676, 2003]).Select(itemID => new { itemID }),
                 scores = new { kills = line[0], deaths = line[1], assists = line[2] }
             };
         }).Reverse().ToArray();
