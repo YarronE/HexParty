@@ -48,6 +48,9 @@ try {
     await p.goto(pathToFileURL(path.resolve(file)).href)
     await p.waitForSelector('.cards')
     assert.equal(await p.locator('.card').count(), 3)
+    assert.doesNotMatch(await p.locator('.cards').innerText(), /人次|按触发条件选择|更契合/)
+    assert.match(await p.locator('.card').first().getAttribute('aria-label'), /样本|人次/)
+    assert.equal(await p.locator('.nextBuy em').count(), 0)
     await check()
   }
   await go('heroPick')
@@ -147,6 +150,8 @@ try {
   assert.equal(await p.locator('.lineup .group').first().locator('.chip').count(), 5)
   await go('lineupReport')
   assert.equal(await p.locator('.pickHero img').count(), 5)
+  assert.equal(await p.locator('.values label > span:visible').count(), 7)
+  assert.equal(await p.locator('.values input[aria-label]').count(), 35)
   await go('score')
   assert.ok(await p.locator('#formError').innerText())
   p.once('dialog', (d) => d.accept())
@@ -168,7 +173,19 @@ try {
   assert.ok((await stat('dist/recap.png')).size > 10000)
   await p.locator('#anon').uncheck()
   assert.ok((await p.locator('main').innerText()).includes('小鱼干'))
-  await p.locator('.report summary').first().click()
+  const firstReport = p.locator('.report summary').first()
+  assert.equal(await p.locator('.reports .parts:visible').count(), 0)
+  assert.doesNotMatch(await p.locator('.reports').innerText(), /查看分项/)
+  await firstReport.click()
+  assert.equal(await p.locator('.reports .parts:visible').count(), 1)
+  await firstReport.press('Enter')
+  assert.equal(await p.locator('.reports .parts:visible').count(), 0)
+  await firstReport.press('Space')
+  assert.equal(await p.locator('.report[open]').count(), 1)
+  for (const width of [920, 390, 320, 1366]) {
+    await p.setViewportSize({ width, height: 820 })
+    await check()
+  }
   await go('method')
   await go('close')
   await go('edit')
@@ -192,17 +209,40 @@ try {
     render()
   })
   assert.match(await p.locator('.swap').innerText(), /凡性的提醒/)
+  assert.equal(await p.locator('.opponents button.inspect[aria-label]').count(), 5)
+  assert.equal(await p.locator('.foe-icons [role=img][aria-label]').count(), 2)
+  assert.equal(await p.locator('.swap-pair img').count(), 2)
+  assert.match(await p.locator('.swap-pair').innerText(), /→[\s\S]*凡性的提醒[\s\S]*总价/)
+  assert.doesNotMatch(await p.locator('.swap').innerText(), /可换下|可换入|差价/)
+  await go('tab:aug')
+  assert.match(await p.locator('.nextBuy.exchange').innerText(), /→[\s\S]*凡性的提醒/)
+  await go('tab:items')
   await go('dismissMark:0-0-1060')
   assert.match(await p.locator('.swap').innerText(), /多米尼克领主的致意/)
   await go('restoreMarks')
   assert.match(await p.locator('.swap').innerText(), /凡性的提醒/)
-  for (const width of [1440, 1024, 768, 390, 360]) {
+  await p.evaluate(() => {
+    const byLength = (table) => Object.keys(table).sort((a, b) => table[b].name.length - table[a].name.length)
+    Object.assign(s, { hero: byLength(H)[0], offer: byLength(A).slice(0, 4), picks: byLength(A).slice(4, 10) })
+    render()
+  })
+  for (const width of [1440, 1161, 1024, 920, 768, 731, 390, 360, 320]) {
     await p.setViewportSize({ width, height: 900 })
     for (const tab of ['aug', 'items', 'team', 'recap']) {
       await go('tab:' + tab)
       await check()
+      if (tab === 'recap') assert.equal(await p.locator('.values label > span:visible').count(), width > 1160 ? 7 : 35)
+      assert.ok(await p.locator('.cardHead,.reportMain,.ribbon,.swap-pair,.player').evaluateAll((els) =>
+        els.every((el) => el.scrollWidth <= el.clientWidth + 1)), tab + ' overflow at ' + width)
     }
   }
+  await p.evaluate(() => {
+    Object.assign(s, { hero: '222', offer: [], picks: [], snapshots: [], board: [], dismissed: [] })
+    render()
+  })
+  await go('tab:items')
+  assert.equal(await p.locator('.counter-view').getByText('暂无装备或强化记录').count(), 1)
+  assert.doesNotMatch(await p.locator('.opponents').innerText(), /暂无/)
   await go('tab:aug')
   if (await p.locator('[data-go="pip"]').count()) {
     const opened = context.waitForEvent('page', { timeout: 5000 })

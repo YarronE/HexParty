@@ -335,6 +335,7 @@ const Engine = (() => {
     if (!note && has('1154 1353 1390 1204', id)) note = '越晚拿，留给你叠层的时间越少。'
     if (!note && id === '1004') note = '如果队友靠你的大招先手，先看其他牌。'
     if (!note && id === '1325') note = '缺少保护时，先考虑能否活到第二轮输出。'
+    const specific = Boolean(note)
     if (!note && fits)
       note = {
         attack: '需要能持续普攻的输出空间。',
@@ -363,7 +364,7 @@ const Engine = (() => {
         (link > 0 ? 28 + Math.min(2, links.length - 1) * 8 : link < 0 ? -120 : 0) -
         (low ? 65 : 0)
       : -200
-    return { id, n, low, note, link, links, label, rank }
+    return { id, n, low, note, specific, link, links, label, rank }
   }
   const exclusive = [
     ['3033', '3036', '6694', '3071', '3302'],

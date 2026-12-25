@@ -4,7 +4,7 @@
 
 | 版本 | 如何打开 | 适用场景 |
 | --- | --- | --- |
-| Windows x64 桌面版 0.4.0 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 选人时比较候选，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
+| Windows x64 桌面版 0.4.1 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 选人时比较候选，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
 | 手动网页版 | 下载并解压仓库，用 Edge 或 Chrome 打开 [index.html](index.html)，保留同目录的 src、assets 和 data | 无需客户端或屏幕权限。手填或粘贴，适合离线查资料和补录战绩 |
 
 [中文使用说明](使用说明.md) · [构建和验证](desktop/README.md) · [数据和许可](NOTICE.md)
@@ -39,7 +39,7 @@ npm ci
 pwsh -File tools/package-desktop.ps1
 ```
 
-The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.4.0-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
+The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.4.1-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
 
 ## Build and test the standalone browser app
 

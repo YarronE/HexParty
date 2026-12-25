@@ -40,6 +40,8 @@
     Array.isArray(group) && group.every((id) => typeof id === 'string' && Object.hasOwn(table, id))
   const control = (id, title, cls = 'quiet') =>
     `<button type="button" data-native="${id}" class="${cls}">${title}</button>`
+  const toggle = (id, label, on) =>
+    `<button type="button" data-native="${id}" class="hp-toggle" role="switch" aria-checked="${on ? 'true' : 'false'}">${label}</button>`
   const names = (ids) => ids.map((id) => H[id].name).join('、')
   function profile(ids, allies) {
     if (ids.length < 5) return '等候剩余英雄'
@@ -141,21 +143,10 @@
     const top = [...rows].sort((a, b) => b.rank - a.rank)[0]
     const cards = rows.map((x) => ({
       title: A[x.id].name,
-      tag: !x.n
-        ? '暂无样本'
-        : x.low
-          ? '样本少'
-          : x.label + ' · ' + (x.n >= 10000 ? (x.n / 10000).toFixed(1) + ' 万' : fmt(x.n)) + '人次',
-      reason:
-        x.link || x.counter || x.label === '已有装备'
-          ? x.note
-          : A[x.id].text +
-            (x.note &&
-            !x.note.startsWith('按触发条件') &&
-            x.note.length + A[x.id].text.length < 34 &&
-            !A[x.id].text.includes('适合')
-              ? x.note
-              : ''),
+      tag: cardSignal(x, true),
+      reason: x.link || x.counter || x.label === '已有装备' || x.label === '暴击搭配'
+        ? x.note
+        : A[x.id].text,
       highlight: x === top && !x.low && x.link >= 0 && x.n > 0,
     }))
     const hud = {
@@ -169,8 +160,8 @@
       counter,
       keep: swap?.lost || hold || (full && !swap ? '装备已满 · 暂时保留' : ''),
       why,
-      picks: picks ? badge + shortPicks + pendingBadge : pending.length ? '有未确认的牌 · 可在主窗补录'
-        : sample || autoRecord ? '等你选牌 · 自动记录' : '已关闭自动记牌',
+      picks: picks ? '已选　' + badge + shortPicks + pendingBadge : pending.length ? pending.length + ' 轮待确认 · 主窗补录'
+        : sample || autoRecord ? '' : '已关闭自动记牌',
     }
     const key = JSON.stringify([frame, hud])
     if (key !== lastHud) {
@@ -198,9 +189,9 @@
     const controls = sample
       ? tests
       : (mode === 'idle' || mode === 'report' ? control('preview', '体验一局', 'ghost') : '') +
-        control('observe', '选人 / Tab ' + (observe ? '开' : '关'), observe ? 'hp-switch' : 'ghost') +
-        control('record', '自动记牌 ' + (autoRecord ? '开' : '关'), autoRecord ? 'hp-switch' : 'ghost') +
-        control('toggle', '悬浮窗 ' + (overlay ? '开' : '关'), overlay ? 'hp-switch' : 'ghost') +
+        toggle('observe', '选人 / Tab', observe) +
+        toggle('record', '自动记牌', autoRecord) +
+        toggle('toggle', '悬浮窗', overlay) +
         control('pause', paused ? '恢复识别' : '暂停识别', paused ? 'soft' : 'quiet')
     if (sample && game && hand.length >= 3) {
       for (const button of document.querySelectorAll('.cards [data-go^="pick:"]'))
@@ -212,20 +203,17 @@
       : ''
     const keysMissing =
       unavailable.length && game ? ' · 快捷键 ' + unavailable.join('、') + ' 被占用，可在主窗补录' : ''
-    const extra =
-      game && hand.length >= 3
-        ? sample && warning.includes('未通过')
-          ? ' · 预设示例'
-          : hand.length === 4 ? ' · 已识别四张' : ' · 已识别三张'
-        : ''
+    const extra = game && sample && hand.length >= 3 && warning.includes('未通过') ? ' · 预设示例' : ''
     const autoNotice = game && s.picks.includes(lastAuto)
       ? '<small class="good">' + (inferred.has(lastAuto) ? '画面推断' : '已自动记下') + '「' + esc(A[lastAuto].name) + '」</small>'
       : ''
+    const focusedSwitch = bar.querySelector('[role=switch]:focus-visible')?.dataset.native
     bar.innerHTML = `<div class="hp-top"><div class="wrap hp-tools">
       <div class="hp-status ${sample || paused ? 'hp-off' : ''}" role="status"><i></i><span>${esc(showStatus + extra + keysMissing)}</span>
-      ${autoNotice}${canReview() && pending.length ? control('review', pendingOpen ? '收起候选' : pending.length + ' 轮待确认', 'soft') : ''}${warning && game ? `<small class="${warning === '本机识别自检通过' ? 'good' : 'warn'}">${esc(warning)}</small>` : ''}</div>
+      ${autoNotice}${canReview() && pending.length ? control('review', pendingOpen ? '收起候选' : pending.length + ' 轮待确认', 'soft') : ''}${warning && game && warning !== '本机识别自检通过' ? `<small class="warn">${esc(warning)}</small>` : ''}</div>
       <div class="hp-actions">${!sample && prior && !hand.length ? control('prior', '上局战报', 'soft') : ''}${staged ? control('openReport', '查看本局战报', 'soft') : ''}${controls}${control('help', '使用说明')}</div>
       </div>${roster}${reviewMarkup()}</div>`
+    if (focusedSwitch) bar.querySelector('[data-native="' + focusedSwitch + '"]')?.focus({ preventScroll: true })
     advice()
   }
   function updateScreen(top = false) {
@@ -311,7 +299,7 @@
     match = null
     hand = []
     warning = ''
-    note = source + (result.source === 'interrupted' ? ' · 未收到胜负' : ' · 已生成战报')
+    note = source + (result.source === 'interrupted' ? ' · 未收到胜负' : '')
     if (!force && editing) {
       staged = data
       refresh()
@@ -589,14 +577,11 @@
   function showPreview(gear) {
     const src = gear ? sampleGear : sampleHud
     if (!sample || !src) return tell('正在绘制示例浮窗，请稍候')
-    const tips = gear
-      ? '选完牌后，在屏幕上方看下一件、总价和推荐理由。买入会更新，满装后有明确收益才建议换装。'
-      : '每张牌上方看建议，重掷后会重新比较。关闭预览后，可在任意一张牌上点「模拟点选」。'
     const selector = sampleHud && sampleGear
-      ? '<div class="hp-view-switch">' + control('seeCards', '选牌时', gear ? 'ghost' : 'soft') +
-        control('seeGear', '选牌后 · 看出装', gear ? 'soft' : 'ghost') + '</div>' : ''
-    modal('游戏悬浮窗预览 · 模拟对局', selector +
-      `<img class="hp-preview" alt="${gear ? '选牌后的出装推荐' : '选牌提示'}" src="data:image/png;base64,${src}"><p>${tips}</p>`)
+      ? '<div class="hp-view-switch">' + control('seeCards', '选牌', gear ? 'ghost' : 'soft') +
+        control('seeGear', '出装', gear ? 'soft' : 'ghost') + '</div>' : ''
+    modal('浮窗预览', selector +
+      `<img class="hp-preview" alt="${gear ? '选牌后的出装推荐' : '选牌提示'}" src="data:image/png;base64,${src}">`)
   }
   bar.addEventListener('click', (event) => {
     const id = event.target.closest('[data-native]')?.dataset.native

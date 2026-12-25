@@ -105,17 +105,21 @@ function nextBuy() {
   if (s.view !== 'aug') return ''
   const { next, swap, hold } = buildAdvice()
   const first = swap || next[0]
+  const title = swap ? esc(I[swap.out].name) + ' →' : '下一件'
+  const label = swap
+    ? ' aria-label="建议将' + esc(I[swap.out].name) + '换成' + esc(I[swap.id].name) + '，' + esc(swap.why) + '"'
+    : ''
   const content = first
-    ? img('i', first.id) + `<span><small>${swap ? '可换下' + esc(I[swap.out].name) : '下一件'}</small><b>${esc(I[first.id].name)}</b><em>${esc(first.why)}</em></span>`
+    ? img('i', first.id) + `<span><small>${title}</small><b>${esc(I[first.id].name)}</b>${first.why && first.why !== '常用路线' ? '<em>' + esc(first.why) + '</em>' : ''}</span>`
     : '<span><small>出装</small><b>' + (hold || (Engine.occupied(s.own, s.completed, s.boots) >= 6 ? '装备已满' : '已覆盖常用成装')) + '</b></span>'
-  return btn('nextBuy', content + '<i aria-hidden="true">›</i>', 'nextBuy', 'title="查看完整出装建议"')
+  return btn('nextBuy', content + '<i aria-hidden="true"></i>', swap ? 'nextBuy exchange' : 'nextBuy', 'title="查看完整出装建议"' + label)
 }
 function banner() {
   const h = H[s.hero]
-  return `<section class="banner"><div class="wrap ribbon"><div class="hero">${btn('heroPick', img('h', h.id), 'portrait', 'aria-label="切换英雄"')}<div><div class="line"><h1>${h.name}</h1>${btn('heroPick', '换英雄 ⌄', 'ghost')}</div>
-  <div class="sub">${h.roles.map(abbr).join(' / ')}　英雄胜率 <strong>${pct(h.wins / h.games)}</strong> · ${fmt(h.games)} 人次</div></div></div>
+  return `<section class="banner"><div class="wrap ribbon"><div class="hero">${btn('heroPick', img('h', h.id), 'portrait', 'aria-label="切换英雄" tabindex="-1"')}<div><h1>${btn('heroPick', esc(h.name), 'hero-name', 'aria-label="切换英雄，当前' + esc(h.name) + '" title="切换英雄"')}</h1>
+  <div class="sub" title="样本 ${fmt(h.games)} 人次">${h.roles.map(abbr).join(' / ')}　胜率 <strong>${pct(h.wins / h.games)}</strong></div></div></div>
   ${nextBuy()}
-  <div class="selected"><span>已选强化 <b>${s.picks.length}</b> / 6</span><div class="line slots">${list(s.picks, (id) => btn('unpick:' + id, img('a', id) + '<i>×</i>', 'slot', `aria-label="移除${A[id].name}" title="${A[id].name} · 点击移除"`))}${s.picks.length < 6 ? btn('addPick', '＋', 'slot empty', 'aria-label="补录已选强化"') : ''}</div></div></div></section>`
+  <div class="selected"><span>已选 <b>${s.picks.length}</b> / 6</span><div class="line slots">${list(s.picks, (id) => btn('unpick:' + id, img('a', id) + '<i>×</i>', 'slot', `aria-label="移除${A[id].name}" title="移除${A[id].name}"`))}${s.picks.length < 6 ? btn('addPick', '＋', 'slot empty', 'aria-label="补录已选强化"') : ''}</div></div></div></section>`
 }
 function render(top = false) {
   rootNode.innerHTML = `<div class="bar"><div class="wrap barRow"><div class="brand">${mark}海克斯开黑局</div>

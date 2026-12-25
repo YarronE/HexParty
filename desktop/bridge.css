@@ -68,6 +68,20 @@
 .hp-switch {
   color: var(--teal);
 }
+.hp-tools .hp-toggle {
+  padding-inline: 8px;
+  gap: 7px;
+}
+.hp-toggle::after {
+  content: '';
+  width: 24px;
+  height: 14px;
+  border-radius: 9px;
+  background: radial-gradient(circle at 7px 50%, #e3edf3 4px, transparent 5px), #4c6373;
+}
+.hp-toggle[aria-checked=true]::after {
+  background: radial-gradient(circle at 17px 50%, #06262b 4px, transparent 5px), var(--teal);
+}
 .hp-teams {
   gap: 0;
   border-top: 1px solid #233949;
@@ -129,21 +143,35 @@
 dialog:has(.hp-preview) {
   width: min(1140px, 95vw);
 }
-@media (max-width: 1380px) {
-  .hp-faces > span {
-    flex-direction: column;
-    min-width: 55px;
-  }
+.hp-side,
+.hp-faces,
+.hp-faces > span,
+.hp-faces > span > span {
+  min-width: 0;
 }
-@media (max-width: 1170px) {
-  .hp-teams {
-    justify-content: space-around;
-  }
-  .hp-side {
-    justify-content: center;
-  }
+.hp-side > b, .hp-plan {
+  flex-shrink: 0;
+}
+.hp-faces > span > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body:has(.hp-teams) .hero-name::after {
+  display: none;
+}
+@media (max-width: 1390px) {
   .hp-plan {
     display: none;
+  }
+}
+@media (max-width: 1040px) and (min-width: 901px) {
+  .hp-faces > span {
+    flex-direction: column;
+    width: 62px;
+  }
+  .hp-faces > span > span {
+    max-width: 100%;
   }
 }
 @media (max-width: 900px) {
@@ -160,7 +188,8 @@ dialog:has(.hp-preview) {
     padding-left: 0;
     margin-top: 8px;
   }
-  .hp-faces > span {
-    flex-direction: row;
+  .hp-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
   }
 }

@@ -53,7 +53,7 @@ internal sealed partial class MainWindow
                 throw new InvalidDataException("native panel visibility or focus: " + name);
             if (strip)
             {
-                var expected = OverlayArt.Place(area.Size, OverlayArt.GearPanel, 0);
+                var expected = OverlayArt.BoundsFor(area.Size, OverlayArt.GearPanel, model);
                 expected.Offset(area.Location);
                 if (expected != panel.Bounds) throw new InvalidDataException("native strip bounds: " + panel.Bounds);
                 using var painting = new Bitmap(panel.Width, panel.Height);
@@ -67,15 +67,20 @@ internal sealed partial class MainWindow
         await Task.Delay(300);
         Console.WriteLine($"DPI {DeviceDpi} Zoom {web.ZoomFactor} Size {web.ClientSize} View " +
             await Browser.ExecuteScriptAsync("[innerWidth,innerHeight,devicePixelRatio]"));
+        await Until("document.querySelectorAll('.hp-actions [role=switch]').length===3 && document.querySelector('[data-native=toggle]').getAttribute('aria-checked')==='true'", "recognition, recording and overlay switches");
         await Shot("desktop-home");
         await Click("observe");
-        await Until("document.querySelector('[data-native=observe]').innerText.includes('关')", "disable visual scouting");
+        await Until("document.querySelector('[data-native=observe][role=switch]')?.getAttribute('aria-checked')==='false'", "disable visual scouting");
         await Click("observe");
-        await Until("document.querySelector('[data-native=observe]').innerText.includes('开')", "enable visual scouting");
+        await Until("document.querySelector('[data-native=observe][role=switch]')?.getAttribute('aria-checked')==='true'", "enable visual scouting");
         await Click("record");
-        await Until("document.querySelector('[data-native=record]').innerText.includes('关')", "mouse observation off");
+        await Until("document.querySelector('[data-native=record][role=switch]')?.getAttribute('aria-checked')==='false'", "mouse observation off");
         await Click("record");
-        await Until("document.querySelector('[data-native=record]').innerText.includes('开')", "mouse observation on");
+        await Until("document.querySelector('[data-native=record][role=switch]')?.getAttribute('aria-checked')==='true'", "mouse observation on");
+        await Click("toggle");
+        await Until("document.querySelector('[data-native=toggle]').getAttribute('aria-checked')==='false'", "hide overlay switch");
+        await Click("toggle");
+        await Until("document.querySelector('[data-native=toggle]').getAttribute('aria-checked')==='true'", "restore overlay switch");
         await Click("pause");
         await Until("document.querySelector('.hp-status').innerText.includes('暂停')", "pause");
         await Click("pause");
@@ -100,9 +105,14 @@ internal sealed partial class MainWindow
             tip.Save(Path.Combine(directory, "desktop-draft-strip.png"), ImageFormat.Png);
         }
         Console.WriteLine("PASS native panel for initial picks without activation");
+        var threeRowHeight = draftPanel.Height;
         await Shot("desktop-initial");
         Deliver(Sample.Draft() with { Hero = "", Allies = [], Bench = [], Offers = ["105", "26"] });
         await ExpectHud(h => h.Draft is [_, _], "two choices without teammates");
+        PresentPanels(draftArea, hud!);
+        if (focused || !draftPanel.Presented || draftPanel.Height >= threeRowHeight)
+            throw new InvalidDataException("two draft choices should take two rows");
+        Console.WriteLine("PASS compact draft panel");
         Deliver(Sample.Draft());
         await Until("!s.draftOffers.length && s.draftCurrent==='222' && !s.pool.includes('26')", "new bench supersedes initial cards");
         await Browser.ExecuteScriptAsync("document.querySelector('[data-go=\"tab:aug\"]').click();document.querySelector('[data-go=addPick]').click()");
@@ -147,6 +157,8 @@ internal sealed partial class MainWindow
         }
         var original = activeOffer;
         var initialGear = hud.Build;
+        await ExpectHud(h => h.Picks.Length == 0 && h.Cards.All(c => !c.Tag.Contains("人次")),
+            "no empty pick message or sample totals over the game");
         await Click("reroll");
         await Until("s.offer.join()==='1047,1336,1328' && s.picks.length===0 && document.querySelectorAll('.cards .card').length===3", "reroll middle only");
         if (!demoRecognized || activeOffer <= original) throw new InvalidDataException("reroll OCR failed");
@@ -226,6 +238,8 @@ internal sealed partial class MainWindow
         var verified = GameReader.Result(Sample.History(), Sample.Game, GameReader.Current(Sample.Response(true), Sample.Over, out _)!, true);
         Deliver(Sample.End() with { Report = verified });
         await Until("document.querySelector('.recap-build')?.innerText.includes('结算持有') && recapText().includes('双发快射') && s.picks.join()==='1336'", "verified final holdings override notes for the report only");
+        await Until("document.querySelectorAll('details.report > summary.reportMain').length === 5 && !document.querySelector('.reports').innerText.includes('查看分项')",
+            "one expandable row per teammate");
         await Shot("desktop-recap");
         await Browser.ExecuteScriptAsync("document.querySelector('[data-go=png]').click()");
         for (int n = 0; testPoster == null && n < 60; n++) await Task.Delay(100);

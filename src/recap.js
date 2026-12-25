@@ -2,14 +2,14 @@
 function playerForm() {
   return `<div class="sectionTitle"><h1>赛后战报</h1><div class="line">${btn('demo', '载入示例', 'ghost')}${btn('paste', '粘贴战绩', 'soft')}</div></div>
   <div class="line">${nav({ 胜利: '胜利', 失败: '失败' }, s.win, 'win')}<label class="line">全队击杀 <input id="total" inputmode="numeric" maxlength="4" placeholder="五人填齐可留空" value="${esc(s.total)}"></label>${s.demo ? '<strong id="demoLabel" class="warn">示例数据</strong>' : ''}</div>
-  <p class="hint">填写同队 1 至 5 人的击杀、死亡和助攻，没记录的项目留空。友方治疗和护盾只填给队友的总量。</p>
+  <p class="hint">填写同队 1 至 5 人的击杀、死亡和助攻，其余可留空。</p>
   <section class="form">${list(
     s.players,
     (r, i) => `<div class="player">
   <div class="who"><input maxlength="16" placeholder="队友 ${i + 1}" data-player="${i}" data-field="name" aria-label="队友 ${i + 1} 昵称" value="${esc(r.name)}">
   ${btn('player:' + i, r.hero ? img('h', r.hero) + H[r.hero].name : '＋ 选英雄', 'pickHero')}
   <select data-player="${i}" data-field="role" aria-label="队友 ${i + 1} 职责">${list(Object.entries(Report.roles), ([k, v]) => `<option value="${k}" ${k === r.role ? 'selected' : ''}>${v}</option>`)}</select></div>
-  <div class="values">${list(Object.entries(Report.fields), ([k, v]) => `<label>${v}<input data-player="${i}" data-field="${k}" inputmode="numeric" aria-label="队友 ${i + 1} ${v}" maxlength="7" placeholder="${['k', 'd', 'a'].includes(k) ? '必填' : '选填'}" value="${esc(r[k])}"></label>`)}</div>
+  <div class="values">${list(Object.entries(Report.fields), ([k, v]) => `<label><span>${v}</span><input data-player="${i}" data-field="${k}" inputmode="numeric" aria-label="队友 ${i + 1} ${v}" maxlength="7" value="${esc(r[k])}"></label>`)}</div>
   ${btn('clearPlayer:' + i, '×', 'close', `aria-label="清除队友 ${i + 1}"`)}</div>`,
   )}</section>
   <p id="formError" class="warn" role="alert"></p>
@@ -65,20 +65,19 @@ function recapView() {
   const ranked = [...result].sort((a, b) => b.score - a.score)
   return `<div class="sectionTitle"><div class="line"><h1>${s.fun ? '今晚谁在 C' : '单局表现'} · ${s.win}</h1>${s.demo ? '<strong id="demoLabel" class="warn">示例数据</strong>' : ''}</div>
   <div class="line">${btn('edit', '改战绩', 'ghost')}${nav({ fun: '整点活', plain: '正经版' }, s.fun ? 'fun' : 'plain', 'tone')}</div></div>
-  <div class="spread options"><span>${result.length} 人 · ${teamKills == null ? '未填全队击杀' : '全队 ' + teamKills + ' 杀'} · 单局娱乐分</span><div class="line">
-  ${result[0]?.byChampion ? '<small>按英雄显示 · 已匿名</small>' : `<label><input type="checkbox" id="anon" ${s.anon ? 'checked' : ''}> 隐藏昵称</label>`}${s.fun ? btn('shuffle', '换一批梗', 'ghost') : ''}${btn('copy', '复制战报', 'ghost')}${btn('png', '保存图片', 'primary')}</div></div>
-  ${skipped.length ? `<p class="hint">未计入${skipped.join('、')}。单人、数据不全或合计为零时跳过对应项。</p>` : ''}
+  <div class="spread options"><span>${result.length} 人 · ${teamKills == null ? '未填全队击杀' : '全队 ' + teamKills + ' 杀'} · 单局娱乐分${skipped.length ? `<span class="muted"> · 未计入${skipped.join('、')}</span>` : ''}</span><div class="line">
+  ${result[0]?.byChampion ? '<small>已匿名</small>' : `<label><input type="checkbox" id="anon" ${s.anon ? 'checked' : ''}> 隐藏昵称</label>`}${s.fun ? btn('shuffle', '换一批梗', 'ghost') : ''}${btn('copy', '复制战报', 'ghost')}${btn('png', '保存图片', 'primary')}</div></div>
   ${build ? `<div class="recap-build"><b>${esc(build.label)}</b>${list(build.ids, (id) =>
     `<span>${img('a', id)}${esc(A[id].name)}</span>`)}</div>` : ''}
   ${s.report.pair ? `<p class="notice">${esc(duoText())}</p>` : ''}
   <div class="reports">${list(ranked, (r) => {
     const [award, desc] = Report.quote(r, s.fun, s.seed)
-    return `<article class="panel report"><div class="reportMain">
-    <div class="line">${r.hero ? img('h', r.hero, 'avatar') : mark}<div><b>${esc(displayName(r))}</b><small>${r.hero && !r.byChampion ? heroName(r) + ' · ' : ''}${Report.roles[r.role]}</small></div></div>
+    return `<details class="report"><summary class="reportMain" title="展开或收起分项">
+    <span class="line">${r.hero ? img('h', r.hero, 'avatar') : mark}<span><b>${esc(displayName(r))}</b><small>${r.hero && !r.byChampion ? heroName(r) + ' · ' : ''}${Report.roles[r.role]}</small></span></span>
     <strong class="score">${r.score?.toFixed(1) ?? '—'}</strong>
-    <div><b>${r.k} / ${r.d} / ${r.a}</b><small>${r.kp == null ? '参与击杀 ' + r.fight : '参团 ' + pct(r.kp)} · KDA ${r.life.toFixed(2)}</small></div>
-    <div class="verdict"><h3>${award}</h3><div>${desc}</div></div></div>
-    <details><summary>查看分项</summary><div class="parts">${list(
+    <span><b>${r.k} / ${r.d} / ${r.a}</b><small>${r.kp == null ? '参与击杀 ' + r.fight : '参团 ' + pct(r.kp)} · KDA ${r.life.toFixed(2)}</small></span>
+    <span class="verdict"><strong>${award}</strong>${desc}</span></summary>
+    <div class="parts">${list(
       Object.entries(r.part),
       ([
         k,
@@ -86,8 +85,8 @@ function recapView() {
       ]) => `<div><div class="spread"><b>${Report.metrics[k]}</b><strong>${x.points.toFixed(1)} 分</strong></div><meter min="0" max="100" value="${x.value}"></meter>
       <small>${k === 'fight' ? r.fight + ' 次' : k === 'life' ? 'KDA ' + r.life.toFixed(2) : fmt(r[k]) + (k === 'cc' ? ' 秒' : '') + ' · 占比 ' + pct(r.shares[k])}</small>
       <small>得分率 ${x.value.toFixed(1)}% · 权重 ${x.weight.toFixed(1)}%</small></div>`,
-    )}</div></details></article>`
-  })}</div><div class="line">${btn('method', '评分规则', 'ghost')}${btn('edit', '返回录入', 'quiet')}</div>`
+    )}</div></details>`
+  })}</div><div class="line">${btn('method', '评分规则', 'ghost')}</div>`
 }
 function recapText() {
   return [

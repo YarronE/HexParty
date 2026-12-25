@@ -60,13 +60,27 @@ internal static partial class SelfTest
             var hud = demoHud with { Cards = count == 0 ? [] : Sample.Deck(count - 2, false)
                 .Select(id => new Advice(Catalog.Cards[id], "强化联动", "搭配无尽", false)).ToArray() };
             Check(hud.Valid(), "valid HUD " + count);
+            if (count == 0)
+            {
+                var empty = hud with { Picks = "", Gear = ["3031"] };
+                var single = OverlayArt.BoundsFor(size, OverlayArt.GearPanel, empty);
+                var pair = OverlayArt.BoundsFor(size, OverlayArt.GearPanel, hud);
+                var swap = OverlayArt.BoundsFor(size, OverlayArt.GearPanel, empty with { Sell = "3094" });
+                Check(single.Width < pair.Width * .65 && Math.Abs(single.Left + single.Right - size.Width) <= 1 &&
+                    single.Height == pair.Height && swap == pair, "one suggestion shrinks, exchange keeps both icons");
+                var bare = OverlayArt.BoundsFor(size, 0, empty);
+                var pick = OverlayArt.BoundsFor(size, 0, hud);
+                var threat = OverlayArt.BoundsFor(size, 0, hud with { Counter = "护甲 → 物理穿透" });
+                Check(bare.Height < pick.Height && pick.Height < threat.Height && !bare.IntersectsWith(single) &&
+                    !threat.IntersectsWith(pair), "hide empty rows without overlapping recommendations");
+            }
             var panels = Enumerable.Range(0, OverlayArt.PanelCount).Where(i => OverlayArt.CanShow(size, i, count)).ToArray();
             Check(panels.Count(i => i is >= 1 and <= 4) == count && OverlayArt.CanShow(size, 0, 0), "full advice row");
             Check(panels.Contains(OverlayArt.GearPanel) == (count == 0), "build replaces advice after choice");
             foreach (int i in panels)
             {
-                var r = OverlayArt.Place(size, i, count);
-                Check(!panels.Where(j => j != i).Any(j => r.IntersectsWith(OverlayArt.Place(size, j, count))),
+                var r = OverlayArt.BoundsFor(size, i, hud);
+                Check(!panels.Where(j => j != i).Any(j => r.IntersectsWith(OverlayArt.BoundsFor(size, j, hud))),
                     "panel collision");
                 for (var slot = 0; slot < count; slot++)
                     Check(!r.IntersectsWith(CardReader.Region(size, slot, count)), "panel covers title");
