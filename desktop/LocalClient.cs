@@ -150,7 +150,28 @@ internal sealed class LocalClient : IDisposable
             nextProbe = Environment.TickCount64 + (league == null ? 3500 : 12000);
         }
         using var json = await Read("lol-gameflow/v1/session", false, token);
-        return json == null ? null : Flow.Read(json.RootElement);
+        if (json == null) return null;
+        var flow = Flow.Read(json.RootElement);
+        // A partial response is not a trustworthy queue. Use the same gated
+        // observation path as no client connection, never assume a ranked queue.
+        return flow is { Phase: "" } or { Phase: "ChampSelect", Queue: 0, Mayhem: false } ? null : flow;
+    }
+
+    public async Task<RankDraft?> GetRanked(Flow flow, CancellationToken token)
+    {
+        if (!flow.RankedSelect) return null;
+        using var select = await Read("lol-champ-select/v1/session", false, token);
+        var draft = select == null ? null : RankDraft.Read(flow, select.RootElement);
+        if (draft == null || draft.Phase == "locked") return draft;
+        using var pickable = await Read("lol-champ-select/v1/pickable-champion-ids", false, token);
+        using var bannable = draft.Phase == "ban"
+            ? await Read("lol-champ-select/v1/bannable-champion-ids", false, token) : null;
+        using var current = await Read("lol-champ-select/v1/session", false, token);
+        if (current == null || RankDraft.Read(flow, current.RootElement) is not { } latest) return null;
+        // A pick may lock or a fresh session may begin while the pools are in flight.
+        return RankDraft.WithPools(draft, latest,
+            pickable == null ? null : RankDraft.Pool(pickable.RootElement),
+            bannable == null ? null : RankDraft.Pool(bannable.RootElement));
     }
 
     public async Task<Draft?> GetDraft(CancellationToken token)

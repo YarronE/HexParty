@@ -14,6 +14,7 @@ internal sealed partial class MainWindow : Form
     private readonly System.Windows.Forms.Timer ticker = new() { Interval = 95 };
     private readonly GlassPanel[] panels = Enumerable.Range(0, OverlayArt.PanelCount).Select(i => new GlassPanel(i)).ToArray();
     private readonly bool smoke;
+    private readonly RankStore rankStore;
     private int frame, epoch;
     private long activeRound = -1, activeOffer, usedOffer = -1, gearResumeAt;
     private string[] lastOffer = [];
@@ -36,6 +37,7 @@ internal sealed partial class MainWindow : Form
     public MainWindow(bool test)
     {
         smoke = test;
+        rankStore = RankStore.Local(test);
         ExitCode = test ? 1 : 0;
         Text = "海克斯开黑局   ·   HexParty " + Application.ProductVersion;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -286,9 +288,13 @@ internal sealed partial class MainWindow : Form
             {
                 case "ready" when !ready:
                     ready = true;
+                    Post(new { kind = "rankPrefs", prefs = rankStore.Load() });
                     Settings();
                     if (smoke) Deliver(new("status", Status: "等待对局 · 本机客户端未连接"));
                     StartMonitor();
+                    break;
+                case "rankSave" when ready && !sample:
+                    if (!rankStore.Save(payload)) Post(new { kind = "rankSaveFailed" });
                     break;
                 case "pause" when !sample:
                     paused = !paused;
@@ -347,7 +353,11 @@ internal sealed partial class MainWindow : Form
                     Settings();
                     StartMonitor();
                     break;
-                case "draftHud" when payload.Metric("frame") == frame && draftView != null:
+                case "rankHud" when payload.Metric("frame") == frame && draftView?.Ranked is { } ranked:
+                    hud = ranked.Overlay(payload);
+                    if (hud == null) HidePanels();
+                    break;
+                case "draftHud" when payload.Metric("frame") == frame && draftView is { Ranked: null }:
                     var options = draftView.Offers is { Length: > 0 } choices
                         ? choices : [draftView.Hero, ..draftView.Bench ?? []];
                     var lines = payload.Prop("tips").Deserialize<DraftLine[]>(Assets.Json);

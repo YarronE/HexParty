@@ -330,12 +330,63 @@
     final = data
     updateScreen(!upgrade)
   }
+  let rankRound = null, rankBanning = false
+  function rankHud() {
+    if (rankRound === null) return
+    const result = RankPage.plan()
+    const tips = (rankBanning ? result.banTips : result.picks)
+      .map(row => ({ id: row.id, reason: row.short || row.reason }))
+    send('rankHud', { frame, role: result.role, style: result.fallback && !rankBanning ? 'auto' : result.style,
+      ban: rankBanning, tips, ignored: RankPage.corrections() })
+  }
+  RankPage.connect(prefs => { if (!sample) send('rankSave', prefs) }, rankHud)
+  function leaveRanked() {
+    if (rankRound === null) return
+    rankRound = null
+    rankBanning = false
+    RankPage.receive(null)
+    mode = 'idle'
+    if (s.view === 'ranked') render()
+  }
+  function readRanked(data) {
+    const fresh = rankRound !== data.round
+    const wasSearching = !fresh && rootNode.ownerDocument.activeElement === $('bpQuery')
+    const caret = wasSearching ? $('bpQuery').selectionStart : null
+    if (fresh) {
+      const inProgress = editing
+      startNewRound()
+      clearGame()
+      editing = inProgress
+      s.view = 'ranked'
+    }
+    mode = 'ranked'
+    frame = data.frame
+    rankRound = data.round
+    rankBanning = data.ranked.phase === 'ban' && !data.visual
+    const queue = data.ranked.queue === 420 ? '单双排' : data.ranked.queue === 440 ? '灵活组排' : '排位'
+    note = data.status.replace(/^排位 · /, queue + ' · ')
+    RankPage.receive(data.ranked, fresh)
+    if (s.view === 'ranked') render(fresh)
+    if (wasSearching) {
+      $('bpQuery').focus({ preventScroll: true })
+      $('bpQuery').setSelectionRange(caret, caret)
+    }
+    refresh()
+    rankHud()
+  }
   function receive(data) {
+    if (data.kind === 'rankPrefs') {
+      RankPage.restore(data.prefs)
+      if (s.view === 'ranked') render()
+      return
+    }
+    if (data.kind === 'rankSaveFailed') return tell('本机偏好保存失败，本次仍然有效。')
     if (data.kind === 'settings') {
       overlay = data.overlay
       autoRecord = data.autoRecord
       observe = data.observe
       if (!observe || data.paused) s.board = []
+      if (data.paused && !sample) leaveRanked()
       hotkey = data.hotkey
       unavailable = data.unavailable || []
       paused = data.paused
@@ -353,6 +404,8 @@
     }
     if (data.kind === 'demoStart') {
       if (sample) return
+      leaveRanked()
+      RankPage.demo(true)
       saved = { state: structuredClone(s), mode, note, final, editing, staged, gameRound, flagEdits, recorded, pending, inferred, pendingOpen }
       clearGame()
       if (pop.open) pop.close()
@@ -363,6 +416,8 @@
     }
     if (data.kind === 'demoExit') {
       if (!sample) return
+      leaveRanked()
+      RankPage.demo(false)
       watch = ''
       if (pop.open) pop.close()
       clearGame()
@@ -381,7 +436,9 @@
       return
     }
     if (sample !== !!data.preview || (paused && !sample)) return
-    if (data.kind === 'report' && (mode === 'draft' || (gameRound !== null && data.round !== gameRound))) return
+    if (data.kind === 'draft' && data.ranked) return readRanked(data)
+    if (['status','draft','start','live'].includes(data.kind)) leaveRanked()
+    if (data.kind === 'report' && (mode === 'ranked' || mode === 'draft' || (gameRound !== null && data.round !== gameRound))) return
     if (['status', 'report', 'draft', 'start'].includes(data.kind)) previousOffer = null
     if (data.kind === 'watch' && sample) {
       watch = data.status
@@ -599,7 +656,8 @@
       return modal(
         '自动识别与隐私',
         `<article>
-      <h3>选英雄</h3><p>看客户端右侧，先比较手上两三张卡，再比较当前英雄和公共备选。接口可用时同步本人和队友，否则先核对前台客户端五处头像边框颜色，再尝试识别选人区域。仅靠画面可能无法区分普通大乱斗。进入海克斯大乱斗后，助手同步双方公开阵容、成装和自己的鞋子，不显示强化胜率。</p>
+      <h3>排位 BP</h3><p>单／双排与灵活组排时，按分路、打法和可见阵容推荐。禁用阶段看禁用建议，选人阶段看三名候选。锁定后收起。选人接口不可用时，只在客户端前台核对两侧头像和顶部禁用栏，可能误认或漏掉，也无法仅凭画面区分排位和普通征召。分路未识别时可自行选择。点星标和切换打法会更新浮窗。</p>
+      <h3>海克斯选英雄</h3><p>看客户端右侧，先比较手上两三张卡，再比较当前英雄和公共备选。接口可用时同步本人和队友，否则先核对前台客户端五处头像边框颜色，再尝试识别选人区域。仅靠画面可能无法区分普通大乱斗。进入海克斯大乱斗后，助手同步双方公开阵容、成装和自己的鞋子，不显示强化胜率。</p>
       <h3>按 Tab 看对手</h3><p>前台游戏中按住 Tab，会尝试核对两次对方计分板图标。图标推断按行显示，同图的牌只考虑共同效果。没再确认时最多沿用 75 秒。移动或改变计分板布局、遮挡都可能误判。可在「出装」里补充、忽略或移除。关闭「选人 / Tab」会停止这两类画面读取和 Tab 检测。</p>
       <h3>满装后</h3><p>根据新强化、已购装备和对手变化比较换装。确认的首件命运装、强化指定装备、鞋和合成奖励会保留。显示的是整件总价，先看商店差价再决定。没有明显收益就保留现装。</p>
       <h3>游戏悬浮窗</h3><p>用无边框或窗口模式。游戏在前台时，读取三选一和四选一的候选标题区域，连续两次认出同一组才显示。选牌时看每张牌上方的建议。选完后，屏幕上方自动显示「下一件」、总价和理由。买入后更新，满装后有明确收益才显示换装。主窗的海克斯页也能看到下一件，点击可看完整出装。浮窗可直接点穿，切出游戏自动隐藏。独占全屏、遮挡或非标准布局可能无法显示。</p>

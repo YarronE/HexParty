@@ -136,9 +136,11 @@ internal static partial class SelfTest
             }
             if (args.Contains("--all-symbols"))
             {
+                AuditRankedPortraits();
                 AuditSymbols();
                 if (args.Length == 2) return 0;
             }
+            TestRanked();
             TestLobby();
             Task.Run(TestBoard).GetAwaiter().GetResult();
             if (args.Contains("--scouting")) return 0;

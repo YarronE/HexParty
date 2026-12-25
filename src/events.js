@@ -30,6 +30,7 @@ function loadPlayers(rows, demo = false) {
 }
 async function act(action) {
   const [go, v] = action.split(':')
+  if (go.startsWith('bp')) return RankPage.action(go, v)
   let top = false
   switch (go) {
     case 'nextBuy':
@@ -333,6 +334,7 @@ for (const node of [rootNode, pop]) {
   })
   node.addEventListener('input', (e) => {
     const el = e.target
+    if (el.id === 'bpQuery') RankPage.search(el.value)
     if (el.id === 'filter') {
       s.filter = el.value
       s.page = 0
@@ -361,6 +363,7 @@ for (const node of [rootNode, pop]) {
   })
   node.addEventListener('keydown', (e) => {
     if (e.isComposing || e.key !== 'Enter') return
+    if (e.target.id === 'bpQuery') return RankPage.submit()
     if (e.target.id === 'scoutQuery') $('scoutChoices').querySelector('button:enabled')?.click()
     if (e.target.id === 'picker') $('choices').querySelector('button:enabled')?.click()
     if (e.target.id === 'heroes') {

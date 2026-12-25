@@ -69,6 +69,8 @@ internal sealed partial class MainWindow
             await Browser.ExecuteScriptAsync("[innerWidth,innerHeight,devicePixelRatio]"));
         await Until("document.querySelectorAll('.hp-actions [role=switch]').length===3 && document.querySelector('[data-native=toggle]').getAttribute('aria-checked')==='true'", "recognition, recording and overlay switches");
         await Shot("desktop-home");
+        await RankedSmoke(Until, Click, Shot, ExpectHud, directory);
+        if (focused) throw new InvalidDataException("ranked panel activated");
         await Click("observe");
         await Until("document.querySelector('[data-native=observe][role=switch]')?.getAttribute('aria-checked')==='false'", "disable visual scouting");
         await Click("observe");
@@ -250,6 +252,11 @@ internal sealed partial class MainWindow
         await Browser.ExecuteScriptAsync("document.querySelector('[data-go=edit]').click()");
         Deliver(Sample.End());
         await Until("!s.report && document.querySelector('[data-native=openReport]')", "protect ongoing edits");
+        Deliver(new("draft", Preview:true, Round:700, Ranked:new RankDraft(440,"utility","pick","","",[],[],[],[])));
+        await Until("s.view==='ranked' && !!s.players[0].hero", "ranked page preserves ongoing recap input");
+        Deliver(Sample.Play());
+        Deliver(Sample.End());
+        await Until("!s.report && document.querySelector('[data-native=openReport]')", "protect hand edits across ranked select");
         Deliver(Sample.Draft() with { Round = 2 });
         Deliver(Sample.Play() with { Round = 3 });
         Deliver(new("cards", Cards: Sample.Cards(false), Preview: true, Round: 3, Offer: 4));

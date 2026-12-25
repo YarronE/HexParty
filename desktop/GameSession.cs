@@ -36,6 +36,7 @@ internal sealed class GameSession
     public Update? Change(Update update)
     {
         var json = JsonSerializer.Serialize(update, Assets.Json);
+        if (update.Visual) json = update.Lease + "/" + json;
         if (json == lastView) return null;
         lastView = json;
         return update;
@@ -115,7 +116,7 @@ internal sealed class GameSession
         {
             Active = false;
             return Note(note != "" ? note : gameRunning ? "正在连接本机对局" :
-                flow == null ? "等待对局 · 本机客户端未连接" : "等待海克斯大乱斗");
+                flow == null ? "等待对局 · 本机客户端未连接" : "等待排位选人或海克斯大乱斗");
         }
         var sameEnd = flow?.Finished == true && GameId > 0 && flow.Game == GameId;
         if (Last.Ended || sameEnd || endSeen.HasValue)
@@ -240,7 +241,8 @@ internal sealed class GameMonitor(Action<Update> send, Action<bool, long> setAct
         using var client = new LocalClient();
         using var lobby = new DraftReader();
         var session = new GameSession();
-        bool drafting = false;
+        bool drafting = false, wasRanked = false;
+        var continuity = new RankContinuity();
         int failures = 0;
         while (!token.IsCancellationRequested)
         {
@@ -252,35 +254,80 @@ internal sealed class GameMonitor(Action<Update> send, Action<bool, long> setAct
                 var flow = await client.GetFlow(token);
                 token.ThrowIfCancellationRequested();
                 Update? change;
-                bool selecting = !running && flow is { Phase: "ChampSelect", Mayhem: true };
+                bool ranking = !running && flow?.RankedSelect == true;
+                bool selecting = !running && !ranking && flow is { Phase: "ChampSelect", Mayhem: true };
                 var draft = selecting ? await client.GetDraft(token) : null;
+                var ranked = ranking ? await client.GetRanked(flow!, token) : null;
                 bool visual = false;
                 long lease = board.Revision;
-                if (!running && draft == null && board.Enabled && (flow == null || selecting) &&
-                    (selecting || session.CanReadDraft(Environment.TickCount64)) && WindowLocator.Client() is { } window)
+                bool Enabled() => board.Enabled && board.Revision == lease;
+                if (!running && draft == null && ranked == null && board.Enabled && (flow == null || selecting || ranking) &&
+                    (ranking || selecting || session.CanReadDraft(Environment.TickCount64)) &&
+                    WindowLocator.Client() is { } window)
                 {
                     clientFront = true;
-                    draft = await lobby.Observe(window, () => board.Enabled && board.Revision == lease, selecting, token);
-                    visual = draft != null && board.Enabled && board.Revision == lease;
-                    if (!visual || WindowLocator.GameRunning()) { draft = null; visual = false; }
+                    if (!selecting)
+                        ranked = await RankedVision.Observe(window, Enabled, flow?.Queue ?? 0, token);
+                    if (!ranking && ranked == null && Enabled() && (!wasRanked || selecting))
+                        draft = await lobby.Observe(window, Enabled, selecting, token);
+                    visual = (ranked != null || draft != null) && Enabled();
+                    if (!visual) { ranked = null; draft = null; }
                 }
                 else lobby.Release();
-                if (selecting || draft != null)
+                if (ranking && ranked != null)
                 {
-                    if (!drafting) session.Reset();
+                    var check = await client.GetFlow(token);
+                    if (check?.RankedSelect != true || check.Queue != flow!.Queue || check.Game != flow.Game)
+                    {
+                        flow = check;
+                        ranking = visual = false;
+                        ranked = null;
+                    }
+                }
+                if ((visual || ranking) && WindowLocator.GameRunning())
+                {
+                    running = true;
+                    ranking = selecting = visual = false;
+                    ranked = null;
+                    draft = null;
+                }
+                var lastEpoch = continuity.Epoch;
+                ranked = continuity.Observe(flow, ranked, running || draft != null, clientFront,
+                    Enabled(), lease, Environment.TickCount64);
+                if (ranked != null) visual = ranked.Visual;
+                bool rankScreen = ranking || ranked != null;
+                if (rankScreen || selecting || draft != null)
+                {
+                    if (!drafting || wasRanked != rankScreen || rankScreen && continuity.Epoch != lastEpoch)
+                        session.Reset();
                     drafting = true;
-                    var status = visual ? "选人画面推断 · 按海克斯规则" :
-                        draft?.Offers?.Length > 0 ? "选人中 · 比较手上的英雄卡" : "选人中 · 已同步备选池";
-                    change = session.Change(draft == null ? new("status", Status: "等待分配英雄") :
-                        new("draft", Hero: draft.Hero, Allies: draft.Allies, Bench: draft.Bench, Offers: draft.Offers,
-                            Status: status, Visual: visual, Lease: lease));
+                    wasRanked = rankScreen;
+                    if (rankScreen)
+                    {
+                        var status = ranked?.Verifying == true ? "正在核对可选英雄" :
+                            ranked?.Held == true ? ranked.Visual ? "已切出客户端 · 识别暂停" : "等待客户端重新连接" :
+                            ranked?.Visual == true ? "征召选人 · 画面推断" :
+                            ranked?.Phase == "locked" ? "已锁定英雄" :
+                            ranked?.Phase == "ban" ? "排位 · 禁用中" : "排位 · 选人中";
+                        change = session.Change(ranked == null ? new("status", Status: "等待排位选人数据") :
+                            new("draft", Status: status, Ranked: ranked, Visual: visual, Lease: lease));
+                    }
+                    else
+                    {
+                        var status = visual ? "选人画面推断 · 按海克斯规则" :
+                            draft?.Offers?.Length > 0 ? "选人中 · 比较手上的英雄卡" : "选人中 · 已同步备选池";
+                        change = session.Change(draft == null ? new("status", Status: "等待分配英雄") :
+                            new("draft", Hero: draft.Hero, Allies: draft.Allies, Bench: draft.Bench, Offers: draft.Offers,
+                                Status: status, Visual: visual, Lease: lease));
+                    }
                 }
                 else
                 {
                     if (drafting) session.Reset();
-                    drafting = false;
-                    var (live, notice) = running || flow?.InGame == true
-                        ? await client.GetLive(flow, token) : (null, "");
+                    drafting = wasRanked = false;
+                    var (live, notice) = flow?.Ranked == true
+                        ? (null, flow.InGame || running ? "排位对局中 · 选人提示已收起" : "")
+                        : running || flow?.InGame == true ? await client.GetLive(flow, token) : (null, "");
                     change = session.Step(flow, live, Environment.TickCount64, running, notice);
                 }
                 token.ThrowIfCancellationRequested();

@@ -39,7 +39,7 @@ internal static class OverlayArt
     // The preview, test surfaces and live windows all use the same content-dependent bounds.
     internal static Rectangle BoundsFor(Size size, int panel, Hud hud)
     {
-        if (hud.Draft != null) return DraftArea(size, hud.Draft.Length);
+        if (hud.Draft != null) return DraftArea(size, hud.Draft.Length, hud.DraftTitle.Length > 0);
         return Place(size, panel, hud.Cards.Length, StripWidth(hud), SummaryHeight(hud), CardHeight(hud));
     }
 
@@ -92,11 +92,14 @@ internal static class OverlayArt
 
     // Keep the center (champion cards), top (bench) and bottom controls clear.
     // Use one narrow strip on the right, independent of the in-game card panels.
-    private static Rectangle DraftArea(Size size, int rows)
+    private static Rectangle DraftArea(Size size, int rows, bool ranked)
     {
         var scale = Math.Clamp(size.Height / 860f, .78f, 2.45f);
         int w = (int)(356 * scale), h = (int)(DraftHeight(rows) * scale);
-        return new(size.Width - w - 12, (int)(size.Height * .79) - h, w, h);
+        // Leave the visible portrait strips and ban icons unobstructed.
+        int top = ranked ? Math.Max((int)Math.Ceiling(size.Height * 496d / 720) + 1, (int)(size.Height * .89) - h)
+            : (int)(size.Height * .79) - h;
+        return new(size.Width - w - 12, top, w, h);
     }
 
     private static void DrawDraft(Graphics g, Hud model)
@@ -108,8 +111,8 @@ internal static class OverlayArt
         g.FillRectangle(bg, 0, 0, 356, height);
         g.DrawRectangle(edge, 1, 1, 354, height - 2);
         var tips = model.Draft!;
-        var caption = model.Hero.Length == 0 ? "初选建议" : tips[0].Id == model.Hero ? "可保留" : "换人建议";
-        Line(g, caption, 12, 4, 94, 28, 16, Gold, FontStyle.Bold);
+        var caption = model.DraftTitle.Length > 0 ? model.DraftTitle : model.Hero.Length == 0 ? "初选建议" : tips[0].Id == model.Hero ? "可保留" : "换人建议";
+        Line(g, caption, 12, 4, 330, 28, 16, Gold, FontStyle.Bold);
         for (int n = 0; n < tips.Length; n++)
         {
             var tip = tips[n];

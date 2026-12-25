@@ -115,6 +115,8 @@ internal sealed record Draft(string Hero, string[] Allies, string[] Bench, strin
 internal sealed record Opponent(string Hero, string[] Items, string[]? Augments = null);
 internal sealed record Flow(string Phase, long Game, long Queue, string Mode)
 {
+    public bool Ranked => Queue is 420 or 440;
+    public bool RankedSelect => Ranked && Phase == "ChampSelect";
     public bool Mayhem => Queue is 2400 or 2401 or 2403 or 2405 or 2410 or 2450 or 3240 or 3270 or 3280 || Mode == "KIWI";
     public bool InGame => Phase is "InProgress" or "GameStart" or "Reconnect";
     public bool Finished => Phase is "WaitingForStats" or "PreEndOfGame" or "EndOfGame";
@@ -138,13 +140,13 @@ internal sealed record Update(string Kind, string Hero = "", string[]? Allies = 
     string Status = "", bool Preview = false, int Frame = 0, long Round = 0,
     long Offer = 0, int Slot = -1, [property: JsonIgnore] long Lease = 0, string[]? Completed = null,
     string Boots = "", bool Visual = false, Opponent[]? Opponents = null, string[]? Offers = null,
-    BoardMark[]? Board = null);
+    BoardMark[]? Board = null, RankDraft? Ranked = null);
 
 internal sealed record DraftLine(string Id, string Reason);
 internal sealed record Advice(string Title, string Tag, string Reason, bool Highlight);
 internal sealed record Hud(string Hero, string Ally, string Enemy, string Build, Advice[] Cards,
     string Picks = "", string Why = "", string[]? Gear = null, string Sell = "", string Counter = "", string Keep = "",
-    DraftLine[]? Draft = null)
+    DraftLine[]? Draft = null, string DraftTitle = "")
 {
     public bool Valid() => Draft == null && Hero?.Length is > 0 and < 32 && Ally?.Length < 72 && Enemy?.Length < 72 &&
         Build?.Length < 96 && Picks?.Length < 128 && Why?.Length < 96 &&

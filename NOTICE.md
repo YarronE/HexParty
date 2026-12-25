@@ -14,6 +14,7 @@ Changes in data/DB.js include field selection, compact numeric counts, joins by 
 
 ## Static game data
 
+- Ranked role membership was checked against the [16.24 client champion statistics](https://raw.communitydragon.org/16.24/plugins/rcp-fe-lol-champion-statistics/global/default/rcp-fe-lol-champion-statistics.js) distributed through CommunityDragon. Additional flexible roles, play styles and scoring rules are editorial. The [client select layout](https://raw.communitydragon.org/16.24/plugins/rcp-fe-lol-champ-select/global/default/rcp-fe-lol-champ-select.css) informed region sizes and spacing. No client scripts or stylesheets are distributed. Solo and flex queue identifiers follow the [Riot queue definitions](https://static.developer.riotgames.com/docs/lol/queues.json).
 - Riot Games [Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon), version 16.24.1 for champion identifiers and champion/item icons.
 - Tencent / Riot Games [Chinese champion metadata](https://game.gtimg.cn/images/lol/act/img/js/heroList/hero_list.js) and [KIWI augment metadata and icons](https://game.gtimg.cn/images/lol/act/img/js/kiwi/kiwi_augments.json). The summaries in tools/effects.txt omit unresolved numerical values and are not a full game reference. In-game descriptions take precedence.
 - The icons in data/ICONS.js are resized and encoded in WebP. All game-related marks and art belong to their respective owners. The landscape in assets/bridge.webp was generated separately for this interface.

@@ -7,13 +7,13 @@ namespace HexParty;
 // the corners of the public bench must not affect who is matched.
 internal static class Portraits
 {
-    private const int Cells = 7;
+    private const int Cells = 9;
     private const int Count = Cells * Cells * 2;
     private static readonly (string Id, float[] F)[] Bank = Catalog.HeroNames.Keys.Select((id, i) =>
     {
         var f = new float[Count];
         var tile = Symbols.Tile(i);
-        Sample(Symbols.Sheet, tile.X + 31.5f, tile.Y + 31.5f, 64, f);
+        if (!Sample(Symbols.Sheet, tile.X + 31.5f, tile.Y + 31.5f, 64, f)) Array.Clear(f);
         return (id, f);
     }).ToArray();
 
@@ -22,11 +22,12 @@ internal static class Portraits
         // Colour differences disambiguate similar silhouettes. Luminance
         // is centred independently so a dimmed tile can still match.
         int n = 0;
-        float step = side * .63f / Cells;
+        // Cover the upper face and silhouette while keeping the samples inside the circular rim.
+        float step = side * .75f / Cells;
         int min = 255, max = 0;
         float total = 0;
-        for (int y = -3; y <= 3; y++)
-        for (int x = -3; x <= 3; x++)
+        for (int y = -Cells / 2; y <= Cells / 2; y++)
+        for (int x = -Cells / 2; x <= Cells / 2; x++)
         {
             float a = cx + step * x, b = cy + step * y;
             float d = step * .27f;
@@ -49,18 +50,21 @@ internal static class Portraits
         return Symbols.Normalize(f);
     }
 
-    internal static string Match(Pixels p, int x, int y, int radius, bool bench)
+    internal static string Match(Pixels p, int x, int y, int radius, bool bench, bool mini = false)
     {
         Span<float> scores = stackalloc float[Bank.Length];
         scores.Clear();
         Span<float> f = stackalloc float[Count];
         int best = -1;
         float high = 0;
-        for (int dx = -radius; dx <= radius; dx += 3)
-        for (int dy = -6; dy <= 6; dy += 3)
-        for (int side = bench ? 46 : 54; side <= (bench ? 61 : 79); side += 5)
+        int step = mini ? 1 : 3, yRadius = mini ? 2 : 6;
+        int low = mini ? 26 : bench ? 46 : 54, upper = mini ? 34 : bench ? 61 : 79;
+        // The atlas is sampled at the half-pixel centre of an even-sized image.
+        for (int dx = -radius; dx <= radius; dx += step)
+        for (int dy = -yRadius; dy <= yRadius; dy += step)
+        for (int side = low; side <= upper; side += mini ? 2 : bench ? 5 : 4)
         {
-            if (!Sample(p, x + dx, y + dy, side, f)) continue;
+            if (!Sample(p, x + dx - .5f, y + dy - .5f, side, f)) continue;
             for (int i = 0; i < scores.Length; i++)
             {
                 var sim = Symbols.Dot(f, Bank[i].F);
@@ -68,7 +72,7 @@ internal static class Portraits
                 if (sim > high) { high = sim; best = i; }
             }
         }
-        if (best == -1 || high < .818f) return "";
+        if (best == -1 || high < (mini ? .855f : .818f)) return "";
         for (int i = 0; i < scores.Length; i++)
             if (i != best && scores[i] > high - .085f) return "";
         return Bank[best].Id;
@@ -230,7 +234,7 @@ internal sealed class DraftReader : IDisposable
     // ARAM can look identical to Mayhem without a working client connection.
     internal Draft? Read(Func<Rectangle, Bitmap?> capture, bool modeKnown)
     {
-        if (!modeKnown && !IsSelection(capture)) return null;
+        if (!modeKnown && (!IsSelection(capture) || !RankedVision.HasBench(capture))) return null;
         using var faces = capture(Team);
         if (faces == null) return null;
         var people = new Pixels(faces);

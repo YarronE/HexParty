@@ -53,6 +53,12 @@ internal static partial class SelfTest
                 g.DrawImage(sheet, new Rectangle(DraftReader.Tile(n) - 25, 8, 51, 51), tile, GraphicsUnit.Pixel);
             }
         }
+        if (withBench)
+        {
+            using var outline = new Pen(Color.FromArgb(60,60,65));
+            for (int i = 0; i < 10; i++)
+                g.DrawRectangle(outline, DraftReader.Tile(i) - 25, 10, 49, 49);
+        }
         return image;
     }
 

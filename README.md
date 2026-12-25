@@ -1,17 +1,19 @@
 # HexParty · 海克斯开黑局
 
-国服海克斯大乱斗助手，支持选人、强化比较、出装、阵容分析和好友战报。无需订阅。桌面版和网页版使用同一份本地数据。
+国服排位 BP 与海克斯大乱斗助手。排位看选人和禁用，大乱斗看选人、强化、出装和好友战报。无需订阅。桌面版和网页版使用同一份本地数据。
 
 | 版本 | 如何打开 | 适用场景 |
 | --- | --- | --- |
-| Windows x64 桌面版 0.4.1 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 选人时比较候选，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
+| Windows x64 桌面版 0.5.0 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 排位按分路、打法和双方阵容推荐。大乱斗比较初选卡，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
 | 手动网页版 | 下载并解压仓库，用 Edge 或 Chrome 打开 [index.html](index.html)，保留同目录的 src、assets 和 data | 无需客户端或屏幕权限。手填或粘贴，适合离线查资料和补录战绩 |
 
 [中文使用说明](使用说明.md) · [构建和验证](desktop/README.md) · [数据和许可](NOTICE.md)
 
-**先看一局**　点「体验一局」→「自动演示」。先比较初选卡和备选，再跟着金克丝重掷和选牌。无尽买完后看下一件。到六格满装时，对方阿木木堆起护甲，再出现回复强化，换装建议会从多米尼克领主的致意变成凡性的提醒。演示不连接游戏，也不移动鼠标。
+**排位 BP**　点「排位BP」→「试试示例」，在同一套阵容里切换「扛伤」和「输出」。点星标设为常玩。首开不预设分路或英雄。单／双排及灵活组排可用时跟随客户端，已锁定就收起。选人接口不可用时，在前台尝试核对两边头像和顶部禁用栏，显示「画面推断」。画面不能确认队列、分路、拥有情况或是否锁定，缺少的位置和英雄可以手动补齐。
 
-**选人看客户端右侧。** 比较本人两三张初选卡。选定后只比较当前英雄与备选池，看推荐能补哪些职责。无队友信息时先看英雄样本。客户端接口不可用时，尝试从前台选人区域识别。普通大乱斗与海克斯的界面可能相同，画面推断会按海克斯模式给建议。
+**海克斯大乱斗**　点「体验一局」→「自动演示」。先比较初选卡和备选，再跟着金克丝重掷和选牌。无尽买完后看下一件。到六格满装时，对方阿木木堆起护甲，再出现回复强化，换装建议会从多米尼克领主的致意变成凡性的提醒。演示不连接游戏，也不移动鼠标。
+
+**选人看客户端右侧**　 比较本人两三张初选卡。选定后只比较当前英雄与备选池，看推荐能补哪些职责。无队友信息时先看英雄样本。客户端接口不可用时，尝试从前台选人区域识别。普通大乱斗与海克斯的界面可能相同，画面推断会按海克斯模式给建议。
 
 **选完牌看屏幕上方。** 游戏在前台时，助手读取候选标题的小块区域。连续两次认出完整候选后，在每张牌上方给建议。选完后，屏幕上方改为显示「下一件」、装备总价、推荐理由和后一件备选。买入后自动更新。识别到六格已满时，有明确收益才提示「可换下 → 可换入」，否则保留现装。主窗「海克斯」页也会显示下一件，点装备可看完整路线。想先看布局，在「体验一局」中点「进入对局」→「看悬浮窗」→「选牌后 · 看出装」。
 
@@ -23,12 +25,14 @@
 
 ## Shared features
 
+- **Ranked draft.** Five positions, six play styles and up to three recommendations. Choose a role or use the client's assignment. Your eligible favorites keep at least one slot. Bans avoid ally hovers and favorites. Draft logic uses champion abilities, role coverage and team interactions. No ARAM win rates enter these rules. The assistant never selects a champion or performs a ban.
+
 - **Draft.** Lock up to five champions and list up to fifteen alternatives. The app evaluates every eligible lineup and explains coverage gaps. The coverage score is a heuristic, not a win probability.
 - **Augments.** Compare up to four candidates. Change play style or mark owned items and prior augments. The catalog shows held-at-end samples. No augment win rates are shipped or inferred.
 - **Items.** Check two suggested purchases against prior augments and current gear. Compare up to three core paths, first-item references for Destiny Weapon, common items, situational alternatives and summoner spell pairs. Marking a purchase only changes this local view.
 - **Recap.** Enter or paste one to five allies. Review weighted components, choose playful or neutral captions and export a local PNG or text. Aliases are the default. A duo highlight uses a provable lower bound on shared takedowns when the team kill count is known.
 
-Inputs stay in memory until cleared or closed. Exports require an explicit action. The manual browser edition offers Document Picture-in-Picture where supported. The Windows edition uses separate transparent windows and a bundled OCR model. Borderless or windowed mode is recommended. Exclusive fullscreen may hide these windows.
+Drafts and match inputs stay in memory until cleared or closed. Only a manually chosen lane, play style and starred champion IDs can persist on this device. Reset them from the favorites panel. Exports require an explicit action. The manual browser edition offers Document Picture-in-Picture where supported. The Windows edition uses separate transparent windows and a bundled OCR model. Borderless or windowed mode is recommended. Exclusive fullscreen may hide these windows.
 
 ## Build the desktop app
 
@@ -39,7 +43,7 @@ npm ci
 pwsh -File tools/package-desktop.ps1
 ```
 
-The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.4.1-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
+The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.5.0-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
 
 ## Build and test the standalone browser app
 

@@ -38,7 +38,7 @@ const state = {
   seed: 0,
 }
 const s = state
-const tabs = { team: '选人组队', aug: '海克斯', items: '出装', recap: '赛后战报' }
+const tabs = { team: '选人组队', ranked: '排位BP', aug: '海克斯', items: '出装', recap: '赛后战报' }
 const tier = { silver: '白银', gold: '黄金', prismatic: '棱彩' }
 const spells = {
   1: '净化',
@@ -90,6 +90,8 @@ function sources() {
   <h3>国服 16.24 · 常规海克斯大乱斗</h3><p>${source}，data-v29。北京时间 2026 年 12 月 10 日至 23 日 11 时，七个大区合计 ${fmt(meta.valid)} 局有效样本。非全服、非活动模式。离线快照不会自动更新。</p>
   <p>强化只统计结算持有人次，同一人同一项去重。少于 3,000 人次标注样本少，未收录的组合放在末尾。持有人次不等于出现次数，也不能说明胜负。</p>
   <h3>推荐排序</h3><p>同英雄下，持有人次与最高人次之比开平方，再乘 50。匹配打法加 20，匹配装备加 30 或已有暴击装加 12，首项强化联动加 28，第二、三项各加 8。遇到冲突时取消联动加成并减 120，小样本减 65。规则只帮助比较，联动来自效果分析，没有实测组合或重掷概率。</p>
+  <h3>排位 BP</h3><p>按 16.24 客户端分路和少量兼任位置筛选。只比较当前分路，避开禁用、已锁、队友预选与已知不可选的英雄。结合双方阵容、打法与常玩排序。禁用建议还会避开自己的预选和常玩。使用技能和配合规则，不代表胜率。</p>
+  <p>点星标设为常玩。只在本机保存主动设置的分路、打法和常玩，在常玩英雄里可重置。示例不会写入偏好。阵容随页面关闭清空。手动补录和建议都不会操作游戏。</p>
   <h3>选人和出装</h3><p>阵容按前排 22、开团 16、保护 12、物理和魔法输出各 13、持续输出 14 计分。双前排和双持续输出各加 5。比较阵容时，英雄平均胜率每高于或低于 50% 一个百分点，排序加或减 1.6 分，最多 8 分。职责按常见打法估计。</p>
   <p>下一件优先看已选强化要求的装备，再看契合的属性、阵容和已购装备。已完成任务的材料、互斥和已购装备会跳过。三件套沿用来源的推荐顺序，优先采用来源定义的高分组，也包括全体或人工复核的路线。普通成装统计仅看至少 300 秒且排除干扰强化后的样本。顺风更容易完成大件，持有次数不能直接说明购买收益。</p>
   <h3>离线与许可</h3><p>本机运行，无账号、无上传，刷新会清空本局。点击外部资料才会联网。原创代码 MIT，统计经筛选、压缩，沿用 <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>，须署名、限非商业使用。英雄、装备和强化资料来自 Riot Data Dragon 与腾讯，图标经压缩，效果为中文简述。具体以游戏为准。</p>
@@ -126,8 +128,8 @@ function render(top = false) {
     <nav aria-label="主菜单">${list(Object.entries(tabs), ([id, name]) => btn('tab:' + id, name, id === s.view ? 'active' : '', id === s.view ? 'aria-current="page"' : ''))}</nav>
     <div class="tools">${btn('sources', '国服 ' + meta.patch + ' ⓘ', 'quiet')}${window.documentPictureInPicture ? btn('pip', rootNode.ownerDocument === document ? '置顶小窗' : '回到主窗', 'ghost') : ''}</div></div></div>
     ${['aug', 'items'].includes(s.view) ? banner() : ''}
-    <main class="wrap">${{ aug: augmentView, team: teamView, items: itemView, recap: recapView }[s.view]()}</main>
-    <footer class="wrap"><div><span>统计来自 ${source} · CC BY-NC 4.0 · 2026-12-23</span>${btn('sources', '数据说明', 'quiet')}${btn('reset', '新的一局', 'quiet')}</div><small>${legal}</small></footer>`
+    <main class="wrap">${{ aug: augmentView, team: teamView, ranked: RankPage.view, items: itemView, recap: recapView }[s.view]()}</main>
+    <footer class="wrap"><div>${s.view === 'ranked' ? btn('sources', '推荐规则与数据来源', 'quiet') : `<span>统计来自 ${source} · CC BY-NC 4.0 · 2026-12-23</span>${btn('sources', '数据说明', 'quiet')}${btn('reset', '新的一局', 'quiet')}`}</div><small>${legal}</small></footer>`
   if (top) rootNode.ownerDocument.defaultView.scrollTo(0, 0)
 }
 function switchHero(id, view = 'aug') {
