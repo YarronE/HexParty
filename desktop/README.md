@@ -13,7 +13,9 @@ npm ci
 pwsh -File tools/package-desktop.ps1
 ```
 
-脚本会按 SHA-256 校验中文识别权重、字符表和 Riot 公共根证书，生成内嵌页面、英雄和强化词表、装备名称与总价、离线图标图集以及程序图标。`sharp` 使用仓库已有图标生成图集。脚本按锁文件恢复依赖并运行测试。下载失败可将相同字节的三个文件放在 `desktop/models/`，重跑命令。来源和校验值见 [prepare-desktop.ps1](../tools/prepare-desktop.ps1)。更新 SDK 或识别权重时，先核对来源和许可，再分别复验锁文件、字符表顺序、模型输出维度和识别结果。不要跳过校验。
+脚本会按 SHA-256 校验中文识别权重、字符表和 Riot 公共根证书，生成内嵌页面、英雄和强化词表、装备名称与总价、离线图标图集以及程序图标。`sharp` 使用仓库已有图标生成图集。脚本按锁文件恢复依赖并运行测试。首次获取资源时，每个文件最多尝试四次。连接中断且服务器支持时，会在本轮构建中从断点续传。校验失败时不会启用该文件。下载失败可将相同字节的三个文件放在 `desktop/models/`，重跑命令。来源和校验值见 [prepare-desktop.ps1](../tools/prepare-desktop.ps1)。更新 SDK 或识别权重时，先核对来源和许可，再分别复验锁文件、字符表顺序、模型输出维度和识别结果。不要跳过校验。
+
+如果模型站点持续不可用，可从 [RapidOCR 1.4.4 的 PyPI 发行文件](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/#files) 取得相同权重。用 ZIP 工具打开 `rapidocr_onnxruntime-1.4.4-py3-none-any.whl`，只取 `rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx`，保存为 `desktop/models/rec.onnx`。不需要安装或运行这个 Python 包。该权重与主站文件的 SHA-256 一致，构建时仍会按固定摘要核验。
 
 本机构建输出为 `dist/HexParty-Desktop/HexParty.exe`，分享包为 `dist/HexParty-0.6.0-win-x64.zip`。压缩包仅含未签名的程序、备用单文件网页、使用说明和许可。解压运行，无需另装 .NET、Python、中文语言识别包或模型服务。单文件宿主首次启动时会将原生依赖解压到 .NET 的临时目录，WebView2 使用独立的隐私模式配置目录。建议系统盘保留充足空间。
 

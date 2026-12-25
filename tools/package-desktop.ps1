@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
+    & "$root/tests/verified-resource.ps1"
     node --test tests/*.test.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Recommendation and scoring tests failed' }
     & "$PSScriptRoot/prepare-desktop.ps1"
