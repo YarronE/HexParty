@@ -9,7 +9,7 @@ function ranked(t = s.rarity) {
 function cardSignal(a, compact = false) {
   return [
     !a.n ? '暂无样本' : a.low ? '样本少' : '',
-    a.link < 0 || (!compact && (a.link || a.counter || a.label === '已有装备' || a.label === '暴击搭配')) ? a.label : '',
+    a.link < 0 || (!compact && !a.branch && (a.link || a.counter || a.label === '已有装备' || a.label === '暴击搭配')) ? a.label : '',
   ].filter(Boolean).join(' · ')
 }
 function card(a, idx, best, preview) {
@@ -21,12 +21,14 @@ function card(a, idx, best, preview) {
   const note = explained && (a.specific || a.counter) ? a.note : ''
   return `<article class="card ${a.rarity} ${highlight ? 'best' : ''}" aria-label="${highlight ? '首选，' : ''}${a.name}，${tier[a.rarity]}，${sample}">
     <div class="cardHead"><div class="sigil" title="${tier[a.rarity]} · ${sample}">${img('a', a.id)}</div><div>
-    <h3>${a.name}</h3><div class="card-meta"><span class="tier">${tier[a.rarity]}</span>${signal ? `<b class="${a.low || a.link < 0 ? 'warn' : 'good'}">${signal}</b>` : ''}</div></div>
+    <h3${a.tooltip ? ' title="' + esc(a.tooltip) + '"' : ''}>${a.name}</h3><div class="card-meta"><span class="tier">${tier[a.rarity]}</span>${signal ? `<b class="${a.low || a.link < 0 ? 'warn' : 'good'}">${signal}</b>` : ''}</div></div>
     ${!preview ? btn('removeOffer:' + a.id, '×', 'close', `aria-label="移除候选${a.name}"`) : ''}</div>
-    <div class="detail"${!explained ? ` title="${esc(a.note)}"` : ''}><p>${a.text}</p>${note ? `<p class="${a.link < 0 ? 'warn' : a.link > 0 || a.counter ? 'good' : 'muted'}">${note}</p>` : ''}</div>
+    <div class="detail"${!explained ? ` title="${esc(a.note)}"` : ''}><p>${a.text}</p>${note ? `<p class="${a.link < 0 ? 'warn' : a.link > 0 || a.branch || a.counter ? 'good' : 'muted'}">${note}</p>` : ''}</div>
     <div class="actions">${btn('pick:' + a.id, '记为已选', highlight ? 'primary' : 'soft', s.picks.length >= 6 ? 'disabled' : '')}${btn(preview ? 'compare:' + a.id : 'offer:' + idx, preview ? '加入比较' : '换一张', 'ghost')}</div></article>`
 }
 function augmentView() {
+  const path = Engine.branch(H[s.hero], s.picks, s.own, s.style, knownThreats())
+  const sources = path && [...path.cards.map((id) => A[id].name), ...path.items.map((id) => I[id].name)]
   const preview = !s.offer.length
   const ranks = ranked(),
     all = ranked('')
@@ -34,6 +36,7 @@ function augmentView() {
   const best = [...cards].filter(Boolean).sort((a, b) => b.rank - a.rank)[0]
   return `<div class="sectionTitle augHead"><div class="line"><h2>${preview ? '推荐强化' : '本轮候选'}</h2>${nav({ attack: '普攻', spell: '技能', guard: '前排', help: '保护' }, s.style === 'auto' ? Engine.natural(H[s.hero]) : s.style, 'style')}</div>
   <div class="line">${s.offer.length ? btn('clearOffer', '清空候选', 'quiet') : ''}${s.offer.length < 4 ? btn('offer:' + s.offer.length, preview ? '＋ 输入候选' : s.offer.length === 3 ? '＋ 第四张' : '＋ 添加候选', s.offer.length === 3 ? 'ghost' : 'primary') : ''}</div></div>
+  ${path ? `<p class="hint branch" title="${esc(sources.join(' · '))}"><b class="${path.conflict ? 'warn' : 'good'}">${esc(path.title)}</b>　${esc(path.hint)}</p>` : ''}
   <section class="cards${cards.length === 4 ? ' four' : ''}">${list(cards, (a, i) => card(a, i, best?.id, preview))}</section>
   ${!preview && s.offer.length >= 3 && (!best?.n || best.low || best.link < 0) ? '<p class="warn">样本不足或搭配冲突，可考虑重掷。</p>' : ''}
   ${s.picks.some((i) => ['12317', '1237', '1238', '1243'].includes(i)) ? '<p class="notice">随机结果待确认，可补录实际强化。</p>' : ''}
@@ -55,7 +58,7 @@ function augRows() {
     (
       a,
     ) => `<div class="arow"><div class="line ${a.rarity}">${img('a', a.id, 'mini')}<div><b>${a.name}</b><small class="tier">${tier[a.rarity]}</small></div></div>
-  <div class="meaning">${a.text}${a.specific || a.counter ? `<small class="${a.link < 0 ? 'warn' : 'good'}">${a.note}</small>` : ''}</div><b class="${a.link < 0 ? 'warn' : ''}">${a.label}</b><span class="muted">${a.n ? fmt(a.n) : '—'}${a.n && a.low ? '<small class="warn">样本少</small>' : ''}</span>
+  <div class="meaning"${a.tooltip ? ' title="' + esc(a.tooltip) + '"' : ''}>${a.text}${a.specific || a.counter ? `<small class="${a.link < 0 ? 'warn' : 'good'}">${a.note}</small>` : ''}</div><b class="${a.link < 0 ? 'warn' : ''}">${a.label}</b><span class="muted">${a.n ? fmt(a.n) : '—'}${a.n && a.low ? '<small class="warn">样本少</small>' : ''}</span>
   ${s.offer.includes(a.id) ? btn('removeOffer:' + a.id, '已加入', 'soft') : btn('compare:' + a.id, '＋ 比较', 'ghost', s.offer.length >= 4 ? 'disabled' : '')}</div>`,
   )}
   ${!rows.length ? '<div class="nothing">没有匹配的强化。' + btn('resetFilter', '清空筛选', 'ghost') + '</div>' : ''}</div>
@@ -260,7 +263,55 @@ function itemButton(id) {
 }
 function itemView() {
   const h = H[s.hero]
-  const { next, alternatives, swap, responses, hold } = buildAdvice()
+  const { next, alternatives, swap, responses, hold, waiting, estimate } = buildAdvice()
+  const trade = swap || waiting
+  const values = {dps: '普攻秒伤', hit: '单次普攻', spell: '模拟魔伤', shield: '模拟护盾', haste: '技能急速',
+    targetArmor: '穿透后护甲', targetMr: '穿透后魔抗', physicalHp: '物理承伤', magicHp: '魔法承伤', mixedHp: '混合承伤'}
+  const number = n => fmt(Math.round(n))
+  const sample = row => {
+    if (!estimate || !row) return ''
+    const {before, focus} = estimate
+    const keys = focus === 'mixedHp' ? ['physicalHp', 'magicHp'] :
+      focus === 'shield' ? ['shield', 'haste'] : [focus, 'mixedHp']
+    const display = keys.filter(k => Number.isFinite(before[k]) && Math.round(before[k]) !== Math.round(row.next[k]))
+    if (!display.length) return ''
+    return `<div class="value-line">${list(display, k => {
+      const up = row.next[k] > before[k]
+      return `<span>${values[k]} ${number(before[k])} → <b class="${up ? 'good' : 'gold'}">${number(row.next[k])}</b></span>`
+    })}</div>`
+  }
+  function comparison() {
+    if (!estimate) return ''
+    const {before, level, assumed, targets, gold, limited, partial, focus} = estimate
+    const choices = trade ? [trade.value].filter(Boolean) : next.map(x => estimate.measure(x.id)).filter(Boolean)
+    const cost = trade?.value
+    const amount = cost?.net < 0 ? '找回 ' + fmt(-cost.net) : '需补 ' + fmt(cost?.net || 0)
+    const metrics = Object.keys(values).filter(k => Number.isFinite(before[k]) && (k === focus ||
+      (k === 'hit' && focus === 'dps') || (focus === 'mixedHp' && ['physicalHp', 'magicHp'].includes(k)) ||
+      (k === 'haste' && focus === 'shield') || choices.some(c => Math.round(c.next[k]) !== Math.round(before[k]))))
+    const formula = [
+      metrics.includes('hit') || metrics.includes('dps') ? '普攻取暴击期望。' : '',
+      metrics.includes('spell') ? '魔伤按 200 + 70% 法强。' : '',
+      metrics.includes('shield') ? '护盾按 100 + 40% 法强。' : '',
+      metrics.includes('mixedHp') ? '承伤为满血可承受的减伤前伤害，混合按物理和魔法各半。' : '',
+    ].join('')
+    const model = targets.map(t => (t.hero ? H[t.hero].name + (t.assumed ? '按 ' : ' ') + t.level + ' 级' : '参考目标') +
+      ' · 护甲 ' + number(t.armor) + ' / 魔抗 ' + number(t.mr)).join('，')
+    const target = targets.length > 1 ? '对方 ' + targets.length + ' 人均值' : model
+    return `${cost ? `<div class="value-trade">
+      <span>${I[cost.out].name}卖价 ${fmt(cost.sale)} · <b>${amount} 金币</b>${gold === null ? '' : ' · 现有 <span data-wallet>' + fmt(gold) + '</span>'}</span>
+      ${sample(cost)}</div>` : ''}
+      <details class="value-math"><summary>${assumed ? '按自身 ' : '自身 '}${level} 级估算 · ${target}</summary>
+      <table aria-label="装备收益对比"><thead><tr><th>估算项目</th><th>现装</th>${list(choices, row => `<th>${I[row.id].name}</th>`)}</tr></thead>
+      <tbody>${list(metrics, key =>
+        `<tr><th scope="row">${values[key]}</th><td>${number(before[key])}</td>${list(choices, row => {
+          const d = (Math.round(row.next[key]) - Math.round(before[key])) * (key.startsWith('target') ? -1 : 1)
+          return `<td class="${d > 0 ? 'good' : d < 0 ? 'gold' : ''}">${number(row.next[key])}</td>`
+        })}</tr>`)}</tbody></table>
+      ${targets.length > 1 ? '<p>' + model + '。</p>' : ''}
+      <p>${choices.length > 1 ? '每件都与现装单独比较。' : ''}${formula}</p>
+      <p>计入可见成装、鞋子和穿透，不含散件、任务奖励、被动、强化及模式修正。价格按整件计算。${partial ? '当前版本成长资料不全，已隐藏普攻估算，沿用原排序。' : limited ? '特殊机制未折算，沿用原排序。' : ''}</p></details>`
+  }
   const count = Engine.occupied(s.own, s.completed, s.boots)
   const shoe = Object.hasOwn(Engine.boots, s.boots) ? Engine.boots[s.boots] : ''
   const builds = h.builds
@@ -273,8 +324,9 @@ function itemView() {
   const fate = `<details class="panel" ${s.picks.includes('3081') ? 'open' : ''}><summary>命运之武器 · 首件参考</summary><div class="plans">${list(h.fate, (x) => `<div>${itemButton(x.item)}<p>${x.style === '不拆' ? '全流派' : x.style} · ${fmt(x.games)} 人次</p></div>`) || '<p>该英雄缺少达标的首件样本。</p>'}</div></details>`
   return `<div class="sectionTitle"><h2>${count >= 6 ? '满装调整' : '下一件'}</h2></div>
   <section class="nextGear">${swap ? swapView(swap) : list(next, (x, i) => `<article class="panel">
-    ${i ? '<small>备选</small>' : ''}${itemButton(x.id)}${x.why && x.why !== '常用路线' ? `<span title="${esc(x.reasons.join(' · '))}">${esc(x.why)}</span>` : ''}</article>`) ||
+    ${i ? '<small>备选</small>' : ''}${itemButton(x.id)}${x.why && x.why !== '常用路线' ? `<span title="${esc(x.reasons.join(' · '))}">${esc(x.why)}</span>` : ''}${sample(estimate?.measure(x.id))}</article>`) ||
     '<p class="hint">' + (hold || (count >= 6 ? '保留现装' : '没有更多适用的装备。')) + '</p>'}</section>
+  ${comparison()}
   <div class="line bag"><b>已买 ${count}/6</b>${shoe ? '<span class="good">' + shoe + '</span>' : ''}${list(s.completed, (id) => `<span class="good">${Engine.questItems[id]} · 任务</span>`)}${list(s.own, (id) => btn('gear:' + id, img('i', id) + I[id].name + ' ×', 'chip', `aria-label="移除已买的${I[id].name}"`))}${count < 6 ? btn('owned', '＋ 补录装备', 'ghost') : ''}</div>
   ${counterView(responses)}
   <div class="sectionTitle"><h2>常用三件套</h2></div>

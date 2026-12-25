@@ -119,6 +119,38 @@
     if (!pending.length) pendingOpen = false
     updateScreen()
   }
+  // The client reports spendable gold every second. New frames still need
+  // a HUD response, but they must not replace editors or manual corrections.
+  function walletOnly(data) {
+    if (mode !== 'game' || !match || data.kind !== 'live') return false
+    return ['round', 'hero', 'allies', 'enemies', 'opponents', 'items', 'completed', 'boots', 'level', 'status']
+      .every(key => JSON.stringify(match[key]) === JSON.stringify(data[key]))
+  }
+  function updateWallet(data, gold) {
+    const previous = s.gold
+    match = data
+    frame = data.frame
+    s.gold = gold
+    if (gold !== previous && Engine.occupied(s.own, s.completed, s.boots) >= 6) {
+      const {waiting, swap, hold} = buildAdvice()
+      const trade = waiting || swap
+      if (trade && s.view === 'aug') {
+        const button = rootNode.querySelector('.nextBuy')
+        if (button && (waiting || !button.classList.contains('exchange'))) button.outerHTML = nextBuy()
+      }
+      if (trade && s.view === 'items') {
+        const wallet = rootNode.querySelector('[data-wallet]')
+        const hint = rootNode.querySelector('.nextGear .hint')
+        if (!wallet || gold === null || Boolean(waiting) !== Boolean(hint)) render()
+        else {
+          wallet.textContent = fmt(gold)
+          if (waiting) hint.textContent = hold
+        }
+      }
+      HexDesk.redrawn()
+    }
+    advice()
+  }
   function advice() {
     if (!match || mode !== 'game') return
     recorded = { round: gameRound, hero: match.hero, ids: [...s.picks] }
@@ -144,7 +176,7 @@
     const cards = rows.map((x) => ({
       title: A[x.id].name,
       tag: cardSignal(x, true),
-      reason: x.link || x.counter || x.label === '已有装备' || x.label === '暴击搭配'
+      reason: x.link || x.branch || x.counter || x.label === '已有装备' || x.label === '暴击搭配'
         ? x.note
         : A[x.id].text,
       highlight: x === top && !x.low && x.link >= 0 && x.n > 0,
@@ -157,6 +189,7 @@
       cards,
       gear: displayed.map((x) => x.id),
       sell: swap?.out || '',
+      tradeCost: swap?.value?.net ?? null,
       counter,
       keep: swap?.lost || hold || (full && !swap ? '装备已满 · 暂时保留' : ''),
       why,
@@ -229,6 +262,7 @@
     }
   }
   function startNewRound() {
+    if (pop.open && $('codex-body')) { HexDesk.cancel(); pop.close() }
     // Keep one already rendered, anonymous recap in this window only. No
     // identifiers, raw inputs, edited reports or history are retained.
     if (!sample && gameRound !== null) forgetPrior()
@@ -375,6 +409,7 @@
     rankHud()
   }
   function receive(data) {
+    if (HexDesk.receive(data)) return
     if (data.kind === 'rankPrefs') {
       RankPage.restore(data.prefs)
       if (s.view === 'ranked') render()
@@ -517,6 +552,11 @@
     if (data.kind === 'start' || data.kind === 'live') {
       if (!H[data.hero] || !known(data.allies, H) || !known(data.enemies, H) || !known(data.items, I)) return
       const first = gameRound !== data.round || s.hero !== data.hero
+      const gold = Number.isInteger(data.gold) && data.gold >= 0 && data.gold <= 999999 ? data.gold : null
+      if (!first && walletOnly(data)) return updateWallet(data, gold)
+      const sameRoster = !first && match && JSON.stringify(match.allies) === JSON.stringify(data.allies)
+      const sameItems = !first && match && JSON.stringify(match.items) === JSON.stringify(data.items) &&
+        match.boots === data.boots && JSON.stringify(match.completed) === JSON.stringify(data.completed)
       if (first) {
         startNewRound()
         gameRound = data.round
@@ -546,6 +586,8 @@
       s.flags = [...flags]
       s.enemies = [...data.enemies]
       s.snapshots = Array.isArray(data.opponents) ? data.opponents : []
+      s.level = Number.isInteger(data.level) && data.level > 0 && data.level <= 30 ? data.level : null
+      s.gold = gold
       // Once confirmed, a manual purchase is no longer a persistent override.
       // Selling the item must remove its effect even if it was typed earlier.
       for (const row of opponents()) {
@@ -565,7 +607,8 @@
       s.boots = Object.hasOwn(Engine.boots, data.boots) ? data.boots : ''
       s.completed = known(data.completed || [], Engine.questItems) ? [...(data.completed || [])] : []
       s.firstLegendary = Coach.firstPurchase(s.firstLegendary, data.items, s.completed)
-      Object.assign(s, { locked: [...data.allies], pool: [], own: [...data.items] })
+      if (!sameRoster) Object.assign(s, { locked: [...data.allies], pool: [] })
+      if (!sameItems) s.own = [...data.items]
       if (first || ['items', 'aug', 'team'].includes(s.view)) render(first)
       refresh()
       return
@@ -593,7 +636,8 @@
       if (autoHand || hand.length) s.offer = hand.filter((id) => !s.picks.includes(id))
       autoHand = hand.length >= 3
       if (autoHand && !pop.open && s.view !== 'recap') s.view = 'aug'
-      if (s.view === 'aug' && !pop.open) render(autoHand)
+      if (s.view === 'aug' && (!pop.open || $('codex-body'))) render(autoHand && !pop.open)
+      else HexDesk.redrawn()
       refresh()
     }
     if (data.kind === 'unconfirmed' || (data.kind === 'chosen' && data.visual && data.cards?.[data.slot] === '12317')) {
@@ -664,7 +708,7 @@
       <h3>怎么记住你选的牌</h3><p>候选稳定出现后，助手才会检测鼠标主键。按下和松开都落在同一张牌上，且面板持续消失，才会记录。未检测到点击时，助手会在标题消失时核对一次指针所在卡位。如果该位置连续亮起后变暗，且选牌面板持续消失，就标注为「画面推断」。证据不足的候选不计入推荐，可在「待确认」里补录。重掷会重新比较，切出会取消待确认的点击。连续快速点击、遮挡或随机获得的结果可能漏记。可在已选强化中点图标移除或用加号补录。关闭「自动记牌」会停止检测鼠标，仍能看到推荐。</p>
       <p>${hotkey ? '按 Ctrl + Shift + H 开关悬浮窗。' : '开关快捷键已被占用，请用上方按钮。'} 需要手动记录时，在点牌前按 Ctrl + Shift 加数字 1 至 4，对应从左到右的卡位。${unavailable.length ? '当前不可用的数字键有 ' + unavailable.join('、') + '。' : ''}也可以回主窗补录。助手不会替你操作游戏。</p>
       <h3>赛后战报</h3><p>优先获取本局结算。没有详细结果时显示局末快照，连接中断后暂存的快照可能缺最后几秒。用「我」标出你，默认隐藏昵称。「结算持有」来自核对过的本人强化栏，「助手记录」来自局内判断或补录，可能有遗漏。新局开始后，上局的匿名自动战报可在本窗口回看，最多保留 30 分钟。可随时清除，暂停或退出也会清除上局副本。只在你保存或复制时导出。</p>
-      <h3>本机权限</h3><p>只读本机游戏接口与客户端连接文件。截图在内存中识别，不保存原图、指针轨迹、昵称、连接凭据或战绩，不上传。暂停会停止读取，关闭浮窗只隐藏提示。独立项目，未完成官方登记或审核。国服实测仍可能漏记选牌或收不到胜负。</p></article>`,
+      <h3>本机权限</h3><p>只读本机游戏接口与客户端连接文件。截图在内存中识别，不保存原图、指针轨迹、昵称、连接凭据或战绩。更新数据只访问公共数据源。只有在你主动确认后，Codex 才会联网分析预览中的匿名信息。暂停会停止读取，关闭浮窗只隐藏提示。独立项目，未完成官方登记或审核。国服实测仍可能漏记选牌或收不到胜负。</p></article>`,
       )
     if (id === 'hudPreview') return showPreview(!hand.length)
     if (id === 'openReport' && staged && mode === 'report' && staged.round === gameRound) {
@@ -748,6 +792,8 @@
       send('invalid')
     }
   })
+  HexDesk.connect(send)
+  render()
   refresh()
   send('ready')
 })()

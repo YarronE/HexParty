@@ -290,9 +290,21 @@ internal sealed partial class MainWindow : Form
                     ready = true;
                     Post(new { kind = "rankPrefs", prefs = rankStore.Load() });
                     Settings();
+                    StartData();
                     if (smoke) Deliver(new("status", Status: "等待对局 · 本机客户端未连接"));
                     StartMonitor();
                     break;
+                case "analysisPreview" when ready && text.Length <= 12000:
+                    PrepareAnalysis(payload); break;
+                case "analysisSend" when ready:
+                    _ = ConfirmAnalysis(payload.Metric("id") ?? -1); break;
+                case "analysisCancel" when ready && payload.Metric("id") == briefId:
+                    ForgetAnalysis(); break;
+                case "checkData" when ready: _ = CheckData(true); break;
+                case "toggleData" when ready && payload.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                    SetUpdates(payload.GetBoolean()); break;
+                case "dataApplied" when ready:
+                    _ = Applied(payload.Metric("revision") ?? -1, payload.Flag("ok") == true); break;
                 case "rankSave" when ready && !sample:
                     if (!rankStore.Save(payload)) Post(new { kind = "rankSaveFailed" });
                     break;
@@ -657,6 +669,8 @@ internal sealed partial class MainWindow : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         closing = true;
+        ForgetAnalysis();
+        StopData();
         StopMonitor();
         ticker.Dispose();
         foreach (var panel in panels) panel.Dispose();

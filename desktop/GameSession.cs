@@ -137,7 +137,8 @@ internal sealed class GameSession
             lastStatus = "";
             return Change(new(first ? "start" : "live", current.Hero, current.Allies, current.Enemies,
                 current.Items, Status: flow == null ? "已连接 · 局内数据" : "已连接 · 自动识别中",
-                Completed: current.Completed, Boots: current.Boots, Opponents: current.Opponents));
+                Completed: current.Completed, Boots: current.Boots, Opponents: current.Opponents,
+                Level: current.Level, Gold: current.Gold));
         }
         Active = false;
         // A disconnected API is not proof of a win, loss or even a finished match.

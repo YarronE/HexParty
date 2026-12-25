@@ -189,6 +189,8 @@ const RankPage = (() => {
           .map(([k,v]) => [k, glyph(k) + v])), draft.role, 'bpRole')}</div>
         <div class="bpStyles" role="group" aria-label="打法">${nav(styles, draft.style, 'bpStyle')}</div>
         <div class="bpActions">${tools}</div>
+        ${!banning && choices.length && result.read.length
+          ? `<ul class="bpRead" aria-label="阵容分析">${list(result.read, line => `<li>${esc(line)}</li>`)}</ul>` : ''}
       </div>
       <div class="bpBoard">
         ${team('allies',draft)}
@@ -306,7 +308,7 @@ const RankPage = (() => {
     }
   }
   return {
-    view, action, search, submit, receive, plan,
+    view, action, search, submit, receive, plan, snapshot,
     corrections() { return live?.visual ? ignored : empty() },
     demo(on) {
       if (on && !demoState) {

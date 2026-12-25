@@ -129,6 +129,15 @@ internal static partial class SelfTest
     {
         try
         {
+            if (args is ["--self-test", "--verify-feed"] or ["--self-test", "--feed-fixture", _])
+            {
+                VerifyFeed(args.Length == 3 ? args[2] : null).GetAwaiter().GetResult();
+                return 0;
+            }
+            TestFeed();
+            TestAnalysis();
+            if (args is ["--self-test", "--detect-codex"] or ["--self-test", "--codex-example"])
+                return CheckSubscription(args[1] == "--codex-example").GetAwaiter().GetResult();
             if (args.Length == 4 && args[1] == "--board-pair")
             {
                 PublicBoardPair(args[2..]);

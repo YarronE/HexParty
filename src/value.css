@@ -1,0 +1,78 @@
+.value-line,
+.value-trade {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 18px;
+  font-size: 14px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.nextGear .value-line {
+  flex: 1 0 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.value-line span {
+  white-space: nowrap;
+}
+.value-line b,
+.value-trade b {
+  font-weight: 650;
+}
+.value-trade {
+  padding: 10px 0 3px;
+}
+.value-trade > span > b {
+  color: var(--gold);
+}
+.value-math {
+  font-size: 14px;
+  color: var(--sub);
+  padding-top: 4px;
+}
+.value-math summary {
+  padding: 8px 0;
+  color: var(--sub);
+}
+.value-math[open] summary,
+.value-math summary:hover {
+  color: var(--teal);
+  margin-bottom: 0;
+}
+.value-math table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--ink);
+  background: #081722;
+}
+.value-math th,
+.value-math td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 12px;
+  text-align: right;
+  vertical-align: bottom;
+  overflow-wrap: anywhere;
+}
+.value-math th {
+  color: var(--sub);
+  font-weight: 500;
+}
+.value-math th:first-child {
+  text-align: left;
+}
+.value-math p {
+  margin: 6px 0;
+}
+@media (max-width: 520px) {
+  .value-math,
+  .value-line,
+  .value-trade {
+    font-size: 13px;
+  }
+  .value-math th,
+  .value-math td {
+    padding: 6px 3px;
+  }
+}

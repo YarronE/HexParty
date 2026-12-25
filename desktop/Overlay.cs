@@ -148,7 +148,8 @@ internal static class OverlayArt
             Line(g, "→", 235, 8, 46, 47, 26, Gold, FontStyle.Bold);
             Icon(g, first.Tile, 286, 10, 48, Gold);
             Line(g, first.Name, 345, 4, 212, 32, first.Name.Length > 9 ? 17 : 20, Ink, FontStyle.Bold);
-            Line(g, $"总价 {first.Price} 金币", 346, 35, 212, 23, 14, Gold);
+            var cost = hud.TradeCost is int net ? net > 0 ? $"补 {net} 金币" : $"余 {-net} 金币" : $"总价 {first.Price} 金币";
+            Line(g, cost, 346, 35, 212, 23, 14, Gold);
             var warn = hud.Keep.Length > 0;
             Line(g, hud.Why, 14, 60, warn ? 302 : 538, 26, warn && hud.Why.Length > 18 ? 13 : 15, Mint);
             if (warn) Line(g, hud.Keep, 319, 60, 234, 26, hud.Keep.Length > 15 ? 12.5f : 14, Gold, alignment: StringAlignment.Far);

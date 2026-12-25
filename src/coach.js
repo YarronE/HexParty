@@ -72,11 +72,13 @@ const Coach = (() => {
       const rows = live.filter((x) => hero && x?.hero === hero)
       const row = rows.length === 1 ? rows[0] : null
       const note = manual.find((x) => x?.hero === hero)
-      const liveItems = known(row?.items, I, 6)
+      const boots = typeof row?.boots === 'string' && Object.hasOwn(Engine.boots, row.boots) ? row.boots : ''
+      const liveItems = known(row?.items, I, boots ? 5 : 6)
       const knownCards = known(row?.augments, A, 6)
       const addedItems = known(note?.items, I, 6).filter((x) => !liveItems.includes(x))
       const addedCards = known(note?.augments, A, 6).filter((x) => !knownCards.includes(x))
-      return { hero, liveItems, knownCards, addedItems, addedCards,
+      return { hero, liveItems, knownCards, addedItems, addedCards, boots,
+        level: Number.isInteger(row?.level) && row.level > 0 && row.level <= 30 ? row.level : null,
         items: unique([...liveItems, ...addedItems]), augments: unique([...knownCards, ...addedCards]) }
     })
   }
@@ -219,7 +221,7 @@ const Coach = (() => {
     return previous === '' ? items[0] : '?'
   }
 
-  function replacement(h, picked, own, flags, completed, boots, context, explicit, first) {
+  function replacement(h, picked, own, flags, completed, boots, context, explicit, first, estimate) {
     // Rank every six-slot comparison against the same underlying hero route.
     // Recomputing the route separately after each hypothetical sale can create
     // A -> B -> A recommendations on an otherwise unchanged board.
@@ -269,21 +271,31 @@ const Coach = (() => {
         const why = required || linked ? afterRow.why : context[key]?.hint || Engine.issues[key][0]
         const lost = lostEffects.length ? '会失去' + lostEffects.map((key) => signals[key]?.tip || '防突进').join('、') + '效果'
           : worth.get(out)?.picks?.length ? '会失去一项强化搭配' : firstRoute.includes(out) ? '会拆开常用组合' : ''
-        choices.push({ id: row.id, out, why, lost, required, gain, linked, key })
+        const value = estimate?.measure(row.id, out)
+        // A severe modeled loss can veto a speculative sale. A named quest or
+        // upgrade remains under the existing objective and inventory checks.
+        if (!required && value && !estimate.limited && value.benefit < -.18) continue
+        choices.push({ id: row.id, out, why, lost, required, gain, linked, key, value })
       }
     }
-    return choices.sort((a, b) => Number(b.required) - Number(a.required) || b.gain - a.gain ||
+    const rank = move => move.gain + (move.value?.adjustment || 0)
+    return choices.sort((a, b) => Number(b.required) - Number(a.required) || rank(b) - rank(a) ||
       (h.gear[a.out] || 0) - (h.gear[b.out] || 0) || a.out.localeCompare(b.out))[0] || null
   }
 
-  function plan(h, picked, own, flags, completed = [], boots = '', rows = [], muted = [], explicit = [], marks = [], first = null) {
+  function plan(h, picked, own, flags, completed = [], boots = '', rows = [], muted = [], explicit = [], marks = [], first = null, live = {}) {
     const observations = facts(rows, marks)
     const context = counterContext(h, own, observations, muted)
     const problems = unique([...flags, ...Object.keys(context)]).filter((k) => !muted.includes(k))
-    const base = Engine.nextItems(h, picked, own, problems, completed, boots, context)
+    const estimate = typeof GearValue === 'undefined' ? null :
+      GearValue.prepare(h, own, boots, rows, buildType(h, own), picked, muted, live)
     const full = Engine.occupied(own, completed, boots) >= 6
-    const hold = full && picked.includes('3081') && !own.includes(first) ? '命运首件未确认，先保留现装' : ''
-    const swap = full && !hold ? replacement(h, picked, own, problems, completed, boots, context, explicit, first) : null
+    const base = Engine.nextItems(h, picked, own, problems, completed, boots, context, full ? null : estimate?.adjust)
+    let hold = full && picked.includes('3081') && !own.includes(first) ? '命运首件未确认，先保留现装' : ''
+    const trade = full && !hold ? replacement(h, picked, own, problems, completed, boots, context, explicit, first, estimate) : null
+    const waiting = trade?.value?.short > 0 ? trade : null
+    if (waiting) hold = '先保留现装，换' + I[waiting.id].name + '还差 ' + waiting.value.short + ' 金币'
+    const swap = waiting ? null : trade
     const responses = observations.map((row) => ({
       ...row,
       muted: muted.includes(row.key),
@@ -291,7 +303,7 @@ const Coach = (() => {
       answer: swap?.key === row.key ? swap.id : base.ranked.find((item) => item.covers.includes(row.key))?.id,
       suitable: !!context[row.key]?.items.length,
     }))
-    return { ...base, full, swap, responses, hold }
+    return { ...base, full, swap, responses, hold, waiting, estimate }
   }
 
   return { draft, shortlist, opponents, visibleMarks, facts, augment, firstPurchase, plan }

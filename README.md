@@ -1,13 +1,17 @@
 # HexParty · 海克斯开黑局
 
-国服排位 BP 与海克斯大乱斗助手。排位看选人和禁用，大乱斗看选人、强化、出装和好友战报。无需订阅。桌面版和网页版使用同一份本地数据。
+国服排位 BP 与海克斯大乱斗助手。排位看选人和禁用，大乱斗看选人、强化、出装和好友战报。推荐和战报在本机运行，断网也能查询和演示。Windows 版可以在局外更新数据。需要解读时，可另用本机 Codex 的 ChatGPT 订阅。
 
 | 版本 | 如何打开 | 适用场景 |
 | --- | --- | --- |
-| Windows x64 桌面版 0.5.0 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 排位按分路、打法和双方阵容推荐。大乱斗比较初选卡，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
+| Windows x64 桌面版 0.6.0 | [从源码构建](desktop/README.md) 后运行 **HexParty.exe** | 排位按分路、打法和双方阵容推荐。大乱斗比较初选卡，局内跟随重掷和选牌，按对方装备与可见强化调整出装，满装评估换装，赛后生成匿名战报 |
 | 手动网页版 | 下载并解压仓库，用 Edge 或 Chrome 打开 [index.html](index.html)，保留同目录的 src、assets 和 data | 无需客户端或屏幕权限。手填或粘贴，适合离线查资料和补录战绩 |
 
 [中文使用说明](使用说明.md) · [构建和验证](desktop/README.md) · [数据和许可](NOTICE.md)
+
+**0.6.0**　排位会看伤害构成、控制衔接、开团和反开时机。海克斯按已选强化和现有装备判断打法。展开出装页的估算，可以对比承伤、参考伤害、穿透和换装差价。识别到金币不足时先提示保留。
+
+**更新和解读**　点右上角的版本号查看数据来源、检查结果和自动更新开关。断网时沿用本机已验证的数据。点「Codex 解读」先预览，确认后才联网使用本机 ChatGPT 订阅额度。助手不会要求输入 API 密钥，也不会把截图、昵称、账号或偏好文件发送给模型。手动网页版没有这两个联网入口。
 
 **排位 BP**　点「排位BP」→「试试示例」，在同一套阵容里切换「扛伤」和「输出」。点星标设为常玩。首开不预设分路或英雄。单／双排及灵活组排可用时跟随客户端，已锁定就收起。选人接口不可用时，在前台尝试核对两边头像和顶部禁用栏，显示「画面推断」。画面不能确认队列、分路、拥有情况或是否锁定，缺少的位置和英雄可以手动补齐。
 
@@ -21,7 +25,7 @@
 
 **记牌有两种依据。** 确认对局和稳定候选后，默认检查主键是否在同一张牌内按下和松开，并核对面板持续消失。如果读不到按键变化，会在标题消失时核对一次指针卡位。该处还要连续亮起、变暗并持续退场，才记为「画面推断」。可能漏记或误判。「待确认」中的候选不会参与计算。可关闭「自动记牌」保留画面推荐，或暂停全部读取。
 
-战报会核对对局编号和阵容，注明强化来自本人结算栏还是助手记录。没有拿到胜负时显示未知。程序不代选、不自动购买、不读游戏内存、不上传战绩。客户端接口和游戏布局可能变化。国服有限实测已观察到三张候选、单张重掷和局末战报。一次画面推断得到玩家核对，尚未验证全程成功率、四选一实战和详细结算。选人、计分板识别与满装换装经过合成回放或公开样例验证，国服真实对局覆盖率仍待测。项目尚未完成 Riot 或国服运营方登记审核。使用前请核对[官方规则](https://developer.riotgames.com/docs/lol)。
+战报会核对对局编号和阵容，注明强化来自本人结算栏还是助手记录。没有拿到胜负时显示未知。程序不代选、不自动购买、不读游戏内存。只有主动确认战报解读，才会向 Codex 发送预览中的匿名战报数值。客户端接口和游戏布局可能变化。国服有限实测已观察到三张候选、单张重掷和局末战报。一次画面推断得到玩家核对，尚未验证全程成功率、四选一实战和详细结算。选人、计分板识别与满装换装经过合成回放或公开样例验证，国服真实对局覆盖率仍待测。项目尚未完成 Riot 或国服运营方登记审核。使用前请核对[官方规则](https://developer.riotgames.com/docs/lol)。
 
 ## Shared features
 
@@ -32,7 +36,7 @@
 - **Items.** Check two suggested purchases against prior augments and current gear. Compare up to three core paths, first-item references for Destiny Weapon, common items, situational alternatives and summoner spell pairs. Marking a purchase only changes this local view.
 - **Recap.** Enter or paste one to five allies. Review weighted components, choose playful or neutral captions and export a local PNG or text. Aliases are the default. A duo highlight uses a provable lower bound on shared takedowns when the team kill count is known.
 
-Drafts and match inputs stay in memory until cleared or closed. Only a manually chosen lane, play style and starred champion IDs can persist on this device. Reset them from the favorites panel. Exports require an explicit action. The manual browser edition offers Document Picture-in-Picture where supported. The Windows edition uses separate transparent windows and a bundled OCR model. Borderless or windowed mode is recommended. Exclusive fullscreen may hide these windows.
+Drafts and match inputs stay in memory until cleared or closed. A manually chosen lane, play style, starred champion IDs, the update switch and verified public data may persist on this device. Reset them from the favorites panel. Exports require an explicit action. The manual browser edition offers Document Picture-in-Picture where supported. The Windows edition uses separate transparent windows and a bundled OCR model. Borderless or windowed mode is recommended. Exclusive fullscreen may hide these windows.
 
 ## Build the desktop app
 
@@ -43,7 +47,7 @@ npm ci
 pwsh -File tools/package-desktop.ps1
 ```
 
-The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.5.0-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
+The script runs isolated synthetic tests before producing `dist/HexParty-Desktop/HexParty.exe` and `dist/HexParty-0.6.0-win-x64.zip`. No real matches, screen captures or credentials belong in this repository. See [the desktop guide](desktop/README.md) for connection boundaries, fallback rules and the real-game acceptance checklist.
 
 ## Build and test the standalone browser app
 
@@ -61,15 +65,17 @@ npm ci
 npm run browser
 ```
 
-The browser test opens both the source and a copy of the single file from a Unicode path, disables network access, exercises all four views and checks exported images, anonymous text, empty inputs, error recovery, layout widths and supported picture-in-picture behavior.
+The browser test opens both the source and a copy of the single file from a Unicode path, disables network access, exercises all five views and checks exported images, anonymous text, empty inputs, error recovery, layout widths and supported picture-in-picture behavior.
 
 ## Data and maintenance
 
 [Data provenance and restrictions](NOTICE.md) · [Official policies](https://developer.riotgames.com/docs/lol)
 
-The checked-in snapshot covers 173 champions, 238 augments, 108 completed items and 514 build routes. It is pinned to normal rules in 16.24. It does not update automatically. Rebuilding the standalone HTML uses only the checked-in files. To reproduce a data import after installing the dev dependencies, run `node tools/snapshot.mjs .cache/v29 data-v29`. This downloads referenced public inputs, checks upstream statistical file digests, joins static IDs and recompresses icons. The Tencent URLs are mutable. Compare the recorded static digests and review differences before replacing the snapshot. For a new patch, review the version guard, official data version, IDs, equipment exclusions, mechanic interactions and all manual strings before updating the tests. Never mix event samples into a normal snapshot.
+The checked-in snapshot covers 173 champions, 238 augments, 108 completed items and 514 build routes. The manual edition is pinned to 16.24 normal mode. On Windows the desktop host checks compatible public data outside games, with an opt-out and offline fallback. Rebuilding the standalone HTML uses only the checked-in files. To reproduce a data import after installing the dev dependencies, run `node tools/snapshot.mjs .cache/v29 data-v29`. This downloads referenced public inputs, checks upstream statistical file digests, joins static IDs and recompresses icons. The Tencent URLs are mutable. Compare the recorded static digests and review differences before replacing the snapshot. For a new patch, review the version guard, official data version, IDs, equipment exclusions, mechanic interactions and all manual strings before updating the tests. Never mix event samples into a normal snapshot.
 
-The rules live in [engine.js](src/engine.js). The overall score for a draft covers six roles and rewards a second frontliner or sustained damage dealer. Augment ranking combines frequency, play style, item fit and explicit synergies or conflicts. It does not predict outcomes. The [recap model](src/report.js) excludes missing metrics for the whole group, normalizes available weights per role and computes a single-match entertainment score. It is not an official rating or persistent skill estimate.
+[tools/combat.mjs](tools/combat.mjs) rebuilds the numerical supplement from versioned static assets. It checks the normalized digest before writing [data/Combat.js](data/Combat.js). The [projection](src/value.js) uses fixed reference attacks to compare items against visible resistances. Missing growth data disables the affected attack estimates and numerical reranking. The [ranked evaluator](src/ranked.js) uses curated lanes and ability interactions. These require review with each release.
+
+The core rules live in [engine.js](src/engine.js). The overall score for a draft covers six roles and rewards a second frontliner or sustained damage dealer. Augment ranking combines frequency, play style, item fit and explicit synergies or conflicts. It does not predict outcomes. The [recap model](src/report.js) excludes missing metrics for the whole group, normalizes available weights per role and computes a single-match entertainment score. It is not an official rating or persistent skill estimate.
 
 ## License
 

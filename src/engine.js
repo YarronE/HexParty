@@ -304,6 +304,156 @@ const Engine = (() => {
     63: { 1045: '用技能覆盖多名敌人，叠加灼烧来压低血线。' },
     117: { 1037: 'E 给正在被集火的队友，护盾吃到强度加成。' },
   }
+  // A build needs two distinct observations, at least one of them a card.
+  // A setup augment or a held item can enable the payoff.
+  const schools = [
+    {
+      key: 'crit', title: '暴击普攻', style: 'attack',
+      setup: '1047 1077 1080', payoff: '1328 1336 2010 3018', stop: '3058',
+      gear: '3031 3032 3085 3094 6676 6673', stat: '暴击几率',
+      add: '普攻暴击时再触发额外效果', play: '暴击后继续普攻，利用额外效果',
+    },
+    {
+      key: 'hits', title: '持续普攻', style: 'attack',
+      setup: '1022 1079 1081 1087 1225 1322 1328 2009 2096 3058 3085 3131',
+      payoff: '1036 1051 1058 1074 1129 1181 2010 2016 3016', stop: '2018 3018',
+      gear: '3115 3124 3153 3302 3091 6672', stat: '攻速',
+      add: '已有攻速或额外攻击机会，可补攻击特效', play: '找机会连续普攻，反复触发特效',
+    },
+    {
+      key: 'burn', title: '持续灼烧', style: 'spell',
+      setup: '1045 2102', payoff: '1028 1092 2127', needsSetup: true,
+      gear: '6653 2503', stat: '持续伤害',
+      add: '让灼烧也能暴击或削减双抗', play: '持续命中，保持灼烧覆盖',
+    },
+    {
+      key: 'casts', title: '连续施法', style: 'spell',
+      setup: '1004 1068 1103 1150 1151 1388 2018 2100 2123',
+      payoff: '1045 1067 1133 1415 2073 3086', stop: '3060',
+      gear: '4628 4629 3161 6655 2503 3003', stat: '技能急速',
+      add: '补技能命中时的额外效果', play: '留住目标，争取打出第二轮技能',
+    },
+    {
+      key: 'ap', title: '法强成长', style: 'spell',
+      setup: '1097 1156 1205 1390 3059 3094', payoff: '1030 1129', stop: '1206',
+      gear: '3089 4645 3157 3115', stat: '法强',
+      add: '用法强换急速或普攻伤害', play: '继续叠法强，同时提高额外收益',
+    },
+    {
+      key: 'mana', title: '法力转化', style: 'spell',
+      setup: '3036', payoff: '1056 1311 3051', stop: '1332 3059',
+      gear: '3003 3004 3119 6655 2503 3110 6657 2522', stat: '最大法力',
+      add: '利用法力提高生存或技能收益', play: '多次施法前，先看剩余法力是否够用',
+    },
+    {
+      key: 'hp', title: '生命成长', style: 'guard',
+      setup: '1013 1041 1056 1152 1353 1375 1401', payoff: '1181 3063', stop: '1325',
+      gear: '3084 3083 2501 2502 3748 3068 6664', stat: '生命值',
+      add: '能近身普攻时，再考虑按生命值增伤', play: '叠生命值，兼顾承伤与输出',
+    },
+    {
+      key: 'resist', title: '双抗前排', style: 'guard',
+      setup: '1001 1063 2076 2138 3134 3263', payoff: '1324 3264 3265',
+      gear: '6665 3143 3110 2504 4401 3065 3075', stat: '护甲或魔抗',
+      add: '看对面主要伤害，选择要放大的抗性', play: '先补对面主要伤害对应的抗性',
+    },
+    {
+      key: 'help', title: '治疗护盾', style: 'help',
+      setup: '1005 1037 1095 1118 1141 1324 1331 1379 1420 2144 3025 3149',
+      payoff: '1076 2004 2104 3163',
+      gear: '3107 3222 3504 6616 6617 6620 6621', stat: '治疗和护盾强度',
+      add: '让治疗或护盾也能打出伤害', play: '反复给队友治疗或加盾，触发额外伤害',
+    },
+    {
+      key: 'ult', title: '大招联动', style: '',
+      setup: '1088 3055 3118', payoff: '1011 1112 1194 1211 1344 1349 1413 2134', stop: '1004',
+      gear: '3118 6696', stat: '大招急速',
+      add: '补开大时的额外效果', play: '配合大招冷却安排进场时机',
+    },
+  ]
+  for (const row of schools) {
+    for (const key of ['setup', 'payoff', 'gear', 'stop']) {
+      const ids = row[key] ? row[key].split(' ') : []
+      const catalog = key === 'gear' ? I : A
+      if (ids.some((id) => !Object.hasOwn(catalog, id))) throw Error('未知流派条目 ' + row.key)
+      row[key] = new Set(ids)
+    }
+  }
+  function buildPath(h, picked, owned, style = 'auto') {
+    if (!picked.length || picked.length < 2 && !owned.length) return null
+    const choices = [...new Set(picked)].filter((id) => Object.hasOwn(A, id)).sort()
+    const bag = [...new Set(owned)].filter((id) => Object.hasOwn(I, id)).sort()
+    for (const [i, a] of choices.entries()) {
+      for (const b of choices.slice(i + 1)) {
+        const pair = synergy.get(a + '/' + b)
+        if (pair?.sign < 0) return { conflict: pair.text, cards: [a, b], items: [] }
+      }
+    }
+    const role = natural(h)
+    const route = style === 'auto' ? role : style
+    const paths = []
+    for (const row of schools) {
+      const cards = choices.filter((id) => row.setup.has(id) || row.payoff.has(id))
+      if (!cards.length || choices.some((id) => row.stop.has(id))) continue
+      const items = bag.filter((id) => row.gear.has(id) ||
+        row.key === 'crit' && I[id].tags.includes('CriticalStrike'))
+      if (cards.length + items.length < 2) continue
+      const setup = Boolean(items.length) || cards.some((id) => row.setup.has(id))
+      const payoff = cards.some((id) => row.payoff.has(id))
+      if (row.needsSetup && !setup) continue
+      const pivot = Boolean(row.style && row.style !== route)
+      // Pick preferences cannot change already held equipment.
+      const score = 4 * cards.length + 2 * Math.min(2, items.length) + Number(setup && payoff) + Number(row.style === role)
+      paths.push({ row, cards, items, setup, payoff, pivot, score })
+    }
+    paths.sort((a, b) => b.score - a.score)
+    if (paths.length > 1 && paths[0].score === paths[1].score) {
+      return { split: paths.slice(0, 2).map((p) => p.row), cards: choices, items: bag }
+    }
+    return paths[0] || null
+  }
+
+  // Only describe explicit public evidence. Uncertain glyphs, already handled
+  // threats and opponent identities never become build inputs here.
+  function branch(h, picked, owned = [], style = 'auto', threats = []) {
+    const path = buildPath(h, picked, owned, style)
+    if (!path) return null
+    const { row, conflict, split, cards, items, setup, payoff, pivot } = path
+    if (conflict) return { key: 'conflict', title: cards.map((id) => A[id].name).join(' / '),
+      hint: conflict, cards, items, conflict: true }
+    if (split) return { key: 'split', title: '可选路线',
+      hint: split.map((x) => x.title + '看' + x.stat).join('，') + '。', cards, items, conflict: false }
+    const exposed = (key) => threats.some((x) => x.key === key && x.examples?.some((e) => !e.ambiguous)) &&
+      !issues[key][2].some((id) => owned.includes(id))
+    let hint = !payoff ? row.add : !setup ? '补' + row.stat + '，发挥已有强化' : row.play
+    if (row.key === 'hp' && cards.includes('1013')) hint = '星界躯体会降低输出，优先保证能扛住第一轮'
+    else if (row.style === 'attack' && profile[h.id].ad && exposed('armor')) hint = '对面堆护甲，留意穿透强化'
+    else if (row.style === 'spell' && profile[h.id].ap && exposed('resist')) hint = '对面堆魔抗，留意法术穿透'
+    else if (row.style === 'guard' && exposed('crit')) hint = '对面有暴击，优先考虑护甲和减暴击伤害'
+    else if (row.style === 'guard' && exposed('magic')) hint = '对面有魔法输出，优先考虑魔抗'
+    else if (row.key === 'crit') hint = '先看面板暴击率，已满就留位置给穿透或保命'
+    return { key: row.key, title: (pivot ? '可转' : '') + row.title, hint: hint + '。', cards, items, conflict: false }
+  }
+
+  // Replacing a missing part is worth more than another similar effect.
+  // A competing route never overrides the player's explicit style.
+  function cardFit(h, id, picked, owned, style) {
+    const path = buildPath(h, picked, owned, style)
+    if (!path?.row || path.pivot && (style !== 'auto' || !path.items.length) || picked.includes(id)) return null
+    const { row, setup, payoff } = path
+    const driver = row.setup.has(id)
+    if (!driver && !row.payoff.has(id)) return null
+    if (driver && row.key === 'crit' && path.items.length >= 2) return null
+    if (id === '3063' && !profile[h.id].ad && !owned.some((i) => I[i]?.tags?.includes('Damage'))) return null
+    if (id === '1324' && row.key === 'help' && !owned.some((i) => I[i]?.tags?.some((t) =>
+      t === 'Armor' || t === 'SpellBlock'))) return null
+    const fillsGap = driver ? !setup : !payoff
+    const example = path.cards.find((x) => (driver ? row.payoff : row.setup).has(x)) || path.cards[0]
+    const tip = !setup && !driver ? '继续补' + row.stat
+      : !payoff && driver ? '下一轮留意能利用' + row.stat + '的强化' : row.play
+    return { title: row.title, weight: fillsGap ? 34 : 18, note: '配合「' + A[example].name + '」，' + tip + '。' }
+  }
+
   function advice(h, id, picked, owned = [], style = 'auto') {
     const n = h.aug[id] || 0,
       low = n < 3000
@@ -311,7 +461,7 @@ const Engine = (() => {
     const fits = has(interests[route], id)
     const ready = requirements[id]?.some((i) => owned.includes(i))
     const support =
-      owned.some((i) => I[i].tags.includes('CriticalStrike')) && has('1048 1092 1077 1328 2010 3123', id)
+      owned.some((i) => I[i]?.tags?.includes('CriticalStrike')) && has('1048 1092 1077 1328 2010 3123', id)
     let note = ''
     const links = [...new Set(picked)]
       .map((other) => ({ id: other, ...synergy.get(id + '/' + other) }))
@@ -364,14 +514,14 @@ const Engine = (() => {
                 ? paths[route] + '路线'
                 : '通用参考'
     const frequency = Math.sqrt(n / peak[h.id])
-    const rank = n
-      ? frequency * 50 +
-        (fits ? 20 : 0) +
-        (ready ? 30 : support ? 12 : 0) +
-        (link > 0 ? 28 + Math.min(2, links.length - 1) * 8 : link < 0 ? -120 : 0) -
-        (low ? 65 : 0)
-      : -200
-    return { id, n, low, note, specific, link, links, label, rank }
+    const gear = ready ? 30 : support ? 12 : 0
+    const pair = link > 0 ? 28 + Math.min(2, links.length - 1) * 8 : link < 0 ? -120 : 0
+    // Keep only the strongest explanation to avoid double-counting an effect.
+    const fit = !low && link >= 0 && !ready ? cardFit(h, id, picked, owned, style) : null
+    const use = fit && fit.weight > gear + pair
+    const rank = n ? frequency * 50 + (fits ? 20 : 0) + (use ? fit.weight : gear + pair) - (low ? 65 : 0) : -200
+    return { id, n, low, link, links, rank, specific: specific || Boolean(use),
+      branch: use ? fit.title : '', label: use ? fit.title : label, note: use && !link ? fit.note : note }
   }
   const exclusive = [
     ['3033', '3036', '6694', '3071', '3302'],
@@ -448,9 +598,30 @@ const Engine = (() => {
   const occupied = (owned, completed, shoes) =>
     owned.length + completed.length + Number(Object.hasOwn(boots, shoes))
   const questItems = { 1156: '沃格勒特的巫师帽', 1361: '虚空献祭', 2141: '终极九头蛇' }
-  function nextItems(h, picked, owned, flags, completed = [], shoes = '', evidence = {}) {
-    const choices = [...new Set(picked)].filter((id) => A[id])
-    const have = [...new Set(owned)].filter((id) => I[id])
+  function buildGear(path, have, core, evidence) {
+    const offense = (id) => I[id].tags.filter((tag) => tag === 'Damage' || tag === 'SpellDamage')
+    const types = have.flatMap(offense)
+    const route = types.length ? types : core.flatMap(offense)
+    const confirmed = (k) => evidence[k]?.examples?.some((e) => !e.ambiguous)
+    const magic = confirmed('magic')
+    const physical = confirmed('rapid') || confirmed('crit')
+    const mr = path.cards.includes('3264')
+    const armor = path.cards.includes('3265')
+    const resist = magic !== physical ? (magic ? 'SpellBlock' : 'Armor')
+      : mr !== armor ? (mr ? 'SpellBlock' : 'Armor') : ''
+    return (id) => {
+      if (!path.row.gear.has(id)) return false
+      if (path.row.key === 'resist' && resist && !I[id].tags.includes(resist)) return false
+      if (path.row.key === 'crit' && path.items.length >= 2) return false
+      // Never promote a purely offensive item of the wrong damage type, e.g.
+      // an AD ultimate reset for a tank just because it has two R augments.
+      const tags = offense(id)
+      return !tags.length || tags.some((tag) => route.includes(tag))
+    }
+  }
+  function nextItems(h, picked, owned, flags, completed = [], shoes = '', evidence = {}, adjust = null) {
+    const choices = [...new Set(picked)].filter((id) => Object.hasOwn(A, id))
+    const have = [...new Set(owned)].filter((id) => Object.hasOwn(I, id))
     const rewards = [...new Set(completed)].filter((id) => Object.hasOwn(questItems, id))
     const merged = rewards.flatMap((id) => requirements[id])
     const pool = new Map()
@@ -509,6 +680,16 @@ const Engine = (() => {
         matching.slice(0, 3).forEach((i, pos) => offer(i, key, 48 - pos * 9, title + ' · ' + hint, id))
       }
     }
+    // A build can lift a matching item already supported by the hero's sample.
+    // Keep a single floor per item, regardless of how many routes it serves.
+    const path = buildPath(h, choices, have)
+    if (path?.row && (!path.pivot || path.items.length)) {
+      const weight = path.setup && path.payoff ? 64 : 50
+      const fits = buildGear(path, have, core, evidence)
+      const matching = forHero.filter((i) => fits(i) && allowed(i, have))
+      matching.slice(0, 3).forEach((i, pos) =>
+        offer(i, 'branch', weight - pos * 8, path.row.title + ' · ' + path.row.stat))
+    }
     for (const f of new Set(flags)) {
       if (!Object.hasOwn(issues, f)) continue
       const [name, , ids] = issues[f]
@@ -529,15 +710,21 @@ const Engine = (() => {
       const effects = factorsByWeight.filter((x) => x.pick)
       const counters = factorsByWeight.filter((x) => x.source.startsWith('issue/'))
       const related = [...effects, ...counters]
+      const synergyWeight = effects.reduce((n, x) => n + x.weight, 0)
+      const boost = factors.get('branch')
+      if (boost && !related.length) related.push(boost)
       const reasons = (related.length ? related : factorsByWeight).map((x) => x.reason)
-      // Bound stacked soft bonuses: a named upgrade must always outrank a stat match.
-      const bonus = effects.reduce((n, x) => n + x.weight, 0)
+      const bonus = Math.max(synergyWeight, boost?.weight || 0)
       const score = (required ? 300 : Math.min(175, bonus)) +
         Math.min(counters.some((x) => evidence[x.source.slice(6)]) ? 95 : 60, counters.reduce((n, x) => n + x.weight, 0)) + (factors.get('base')?.weight ?? 0)
       const why = objectives[effects[0]?.pick] || reasons[0]
       const covers = counters.map((x) => x.source.slice(6))
       return { id, n, score, reasons, covers, picks: effects.map((x) => x.pick), required, reason: reasons[0], why }
-    }).sort((a, b) => b.score - a.score || b.n - a.n)
+    }).map((row) => {
+      const delta = adjust?.(row.id)
+      return Number.isFinite(delta) ? { ...row, score: row.score + delta } : row
+    })
+      .sort((a, b) => Number(b.required) - Number(a.required) || b.score - a.score || b.n - a.n)
     const next = []
     const bag = [...have]
     for (const row of ranked) {
@@ -555,6 +742,12 @@ const Engine = (() => {
   }
   const alternatives = (h, picked, owned, flags) => nextItems(h, picked, owned, flags).alternatives
   return {
+    refreshData() {
+      for (const h of Object.values(H)) {
+        peak[h.id] = Math.max(1, ...Object.values(h.aug))
+        profile[h.id] = traits(h)
+      }
+    },
     paths,
     natural,
     conflicts,
@@ -569,6 +762,7 @@ const Engine = (() => {
     plans,
     gain,
     advice,
+    branch,
     requirements,
     issues,
     nextItems,

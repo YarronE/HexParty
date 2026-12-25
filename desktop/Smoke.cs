@@ -69,6 +69,7 @@ internal sealed partial class MainWindow
             await Browser.ExecuteScriptAsync("[innerWidth,innerHeight,devicePixelRatio]"));
         await Until("document.querySelectorAll('.hp-actions [role=switch]').length===3 && document.querySelector('[data-native=toggle]').getAttribute('aria-checked')==='true'", "recognition, recording and overlay switches");
         await Shot("desktop-home");
+        await ServiceSmoke(Until, Shot);
         await RankedSmoke(Until, Click, Shot, ExpectHud, directory);
         if (focused) throw new InvalidDataException("ranked panel activated");
         await Click("observe");
@@ -90,6 +91,7 @@ internal sealed partial class MainWindow
         await Until("s.view==='team' && s.pool.includes('222') && s.locked.length===4 && !s.locked.includes('67')", "team");
         await ExpectHud(h => h.Draft?.Any(r => r.Id == "222") == true, "bench suggestions keep the player's current champion in view");
         await Shot("desktop-draft");
+        await PreviewService(Until, "team");
         Deliver(Sample.Draft() with { Hero = "", Allies = ["222", "99", "117", "45"], Bench = [], Offers = ["111", "67", "54"] });
         await Until("s.draftCurrent==='' && s.draftOffers.join()==='111,67,54' && document.querySelector('.draft-advice').innerText.includes('这轮选谁')", "three initial personal choices");
         await ExpectHud(h => h.Draft is [{ Id: "111" }, _, _] && h.Hero == "", "frontline suggestion on the selection overlay");
@@ -243,6 +245,7 @@ internal sealed partial class MainWindow
         await Until("document.querySelectorAll('details.report > summary.reportMain').length === 5 && !document.querySelector('.reports').innerText.includes('查看分项')",
             "one expandable row per teammate");
         await Shot("desktop-recap");
+        await PreviewService(Until, "recap", false, Shot);
         await Browser.ExecuteScriptAsync("document.querySelector('[data-go=png]').click()");
         for (int n = 0; testPoster == null && n < 60; n++) await Task.Delay(100);
         if (testPoster == null || testPoster.Length < 50000) throw new InvalidDataException("PNG export");
@@ -364,8 +367,38 @@ internal sealed partial class MainWindow
         await ExpectHud(h => h.Hero == "凯尔" && h.Gear?.SequenceEqual(["3115", "2510"]) == true &&
             h.Why == "常用路线", "on-hit hero starts with the default build");
         CheckPanels(true, 0, "desktop-onhit-base");
+        await Browser.ExecuteScriptAsync("""
+            s.pool=['12'];s.own.push('3115');render();
+            window.testEditor=document.querySelector('#filter');
+            testEditor.focus();testEditor.value='保留输入';testEditor.setSelectionRange(2,2)
+            """);
+        Deliver(onHit with { Kind = "live", Gold = 1234 });
+        await Until("s.gold===1234 && s.own.join()==='3153,3115' && s.pool.join()==='12' && testEditor===document.querySelector('#filter') && testEditor.value==='保留输入' && testEditor.selectionStart===2",
+            "wallet keeps manual inventory, bench, editor and cursor");
+        Deliver(onHit with { Kind = "live", Gold = 1235 });
+        await Until("s.gold===1235 && s.own.length===2 && s.pool[0]==='12' && testEditor===document.querySelector('#filter')", "repeated passive gold does not redraw the editor");
+        await Browser.ExecuteScriptAsync("delete window.testEditor;s.pool=[];s.own=['3153'];render()");
+        // Use the native event path. The modal used to suppress normal redraws,
+        // leaving an already completed answer visible across a card reroll.
+        Deliver(new("cards", Cards: ["1047", "1336", "1328"], Offer: 49, Preview: true));
+        await Until("s.offer.join()==='1047,1336,1328'", "new hand before modal");
+        await Browser.ExecuteScriptAsync("document.querySelector('[data-service=analysis]').click()");
+        await Until("!!pop.querySelector('[data-service=send]')", "analyze a live hand");
+        await Browser.ExecuteScriptAsync("pop.querySelector('[data-service=send]').click()");
+        Deliver(new("cards", Cards: ["1047", "3004", "1328"], Offer: 50, Preview: true));
+        await Until("pop.innerText.includes('已变化') && s.offer[1]==='3004'", "receiving new cards discards pending answer");
+        await Task.Delay(450);
+        await Until("!pop.querySelector('.analysis-note')", "late completion stays hidden after reroll");
+        await Browser.ExecuteScriptAsync("pop.querySelector('[data-service=analysis]').click()");
+        await Until("!!pop.querySelector('[data-service=send]')", "analyze the new hand");
+        await Browser.ExecuteScriptAsync("pop.querySelector('[data-service=send]').click()");
+        await Until("!!pop.querySelector('.analysis-note')", "answer visible before next reroll");
         string[] differentTitles = ["1047", "3004", "1322"];
         Deliver(new("cards", Cards: differentTitles, Offer: 51, Preview: true));
+        await Until("s.offer[2]==='1322' && pop.innerText.includes('已变化') && !pop.querySelector('.analysis-note')",
+            "live card reroll also replaces a completed answer");
+        await Browser.ExecuteScriptAsync("pop.close()");
+        await Until("!!document.querySelector('.cards [data-go=\"pick:1322\"]')", "new cards shown after closing Codex");
         await ExpectHud(h => h.Cards.Length == 3 && h.Cards[1].Title == "罪恶快感！" &&
             h.Cards[2].Title == "罪恶快感", "punctuation stays distinct in the card row");
         CheckPanels(false, 3, "card row replaces on-hit build");
@@ -399,6 +432,21 @@ internal sealed partial class MainWindow
         await Browser.ExecuteScriptAsync("document.querySelector('.nextBuy').click()");
         await Until("document.querySelector('.seen-marks')?.innerText.includes('同图 2 项') && document.querySelector('.swap')?.innerText.includes('凡性的提醒')", "show shared art without naming a single choice");
         await Shot("desktop-counter");
+        await PreviewService(Until, "items", false, Shot);
+        var net = hud!.TradeCost;
+        if (net is null or <= 0) throw new InvalidDataException("net exchange price unavailable");
+        await Browser.ExecuteScriptAsync("document.querySelector('.value-math summary').click()");
+        await Until("document.querySelector('.value-math')?.open", "compare existing gear");
+        Deliver(packed with { Kind = "live", Level = 18, Gold = net.Value - 1 });
+        await ExpectHud(h => h.Gear is [] && h.Sell == "" && h.Keep.Contains("还差 1 金币"), "one gold short blocks suggested sale");
+        await Until("s.level===18 && document.querySelector('.value-math')?.open && document.querySelector('.value-trade')?.innerText.includes('现有')", "live gold and level preserve comparison");
+        await Shot("desktop-cost");
+        Deliver(packed with { Kind = "live", Level = 18, Gold = net });
+        await ExpectHud(h => h.Gear is ["3033"] && h.TradeCost == net, "buyable at the exact net price");
+        await Until("document.querySelector('.value-math')?.open && document.querySelector('.swap')", "comparison still open at purchase threshold");
+        Deliver(packed with { Kind = "live" });
+        await Until("s.gold===null && s.level===null && document.querySelector('.seen-marks .chip')", "missing gold and level reset");
+        await Browser.ExecuteScriptAsync("document.querySelector('.value-math summary').click()");
         await Browser.ExecuteScriptAsync("document.querySelector('.seen-marks .chip').click()");
         await ExpectHud(h => h.Gear is ["3036"], "correcting a visual hint removes its build weight");
         await Browser.ExecuteScriptAsync("document.querySelector('[data-go=restoreMarks]').click()");

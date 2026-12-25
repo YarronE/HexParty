@@ -51,6 +51,7 @@ try {
     assert.doesNotMatch(await p.locator('.cards').innerText(), /人次|按触发条件选择|更契合/)
     assert.match(await p.locator('.card').first().getAttribute('aria-label'), /样本|人次/)
     assert.equal(await p.locator('.nextBuy em').count(), 0)
+    assert.equal(await p.locator('[data-service]').count(),0)
     await check()
   }
   // Ranked preferences are separate from both draft state and the Mayhem tool.
@@ -80,6 +81,7 @@ try {
   assert.deepEqual(await stored(),personal)
   await go('bpExample')
   assert.equal(await p.locator('.bpChoice h3').first().innerText(),'墨菲特')
+  assert.ok(await p.locator('.bpRead li').count() > 0)
   await go('bpStar:54')
   await go('bpStyle:damage')
   assert.equal(await p.locator('[data-go="bpStar:54"]').count(),0)
@@ -153,8 +155,18 @@ try {
   await go('nextBuy')
   const firstItem = p.locator('.nextGear .item').first()
   assert.equal(await firstItem.getAttribute('data-go'), 'gear:3031')
+  await p.locator('.value-math summary').click()
+  const estimates = p.getByRole('table',{name:'装备收益对比'})
+  assert.match(await estimates.innerText(), /普攻秒伤/)
+  assert.match(await estimates.innerText(), /无尽之刃/)
+  assert.doesNotMatch(await estimates.innerText(),/NaN|Infinity|undefined/)
   await firstItem.click()
   assert.notEqual(await firstItem.getAttribute('data-go'), 'gear:3031')
+  assert.equal(await estimates.isVisible(),true)
+  await p.evaluate(() => { Combat.version='17.1.1';render() })
+  assert.doesNotMatch(await estimates.innerText(), /普攻秒伤|单次普攻|NaN|Infinity/)
+  assert.match(await p.locator('.value-math').innerText(), /隐藏普攻估算/)
+  await p.evaluate(() => { Combat.version='16.24.1';render() })
   await go('tab:aug')
   assert.notEqual(await p.locator('.nextBuy b').innerText(), '无尽之刃')
   await go('offer:0')
@@ -268,6 +280,8 @@ try {
   assert.equal(await p.locator('.swap-pair img').count(), 2)
   assert.match(await p.locator('.swap-pair').innerText(), /→[\s\S]*凡性的提醒[\s\S]*总价/)
   assert.doesNotMatch(await p.locator('.swap').innerText(), /可换下|可换入|差价/)
+  assert.match(await p.locator('.value-trade').innerText(), /卖价.*需补/)
+  assert.doesNotMatch(await p.locator('.value-trade').innerText(),/现有|NaN/)
   await go('tab:aug')
   assert.match(await p.locator('.nextBuy.exchange').innerText(), /→[\s\S]*凡性的提醒/)
   await go('tab:items')
@@ -284,9 +298,10 @@ try {
     await p.setViewportSize({ width, height: 900 })
     for (const tab of ['aug', 'items', 'team', 'ranked', 'recap']) {
       await go('tab:' + tab)
+      if (tab === 'items') await p.locator('.value-math:not([open]) summary').click()
       await check()
       if (tab === 'recap') assert.equal(await p.locator('.values label > span:visible').count(), width > 1160 ? 7 : 35)
-      assert.ok(await p.locator('.cardHead,.reportMain,.ribbon,.swap-pair,.player,.bpRecs,.bpTeam,.bpChoice,.bpStrip,.bpTools').evaluateAll((els) =>
+      assert.ok(await p.locator('.cardHead,.reportMain,.ribbon,.swap-pair,.player,.bpRecs,.bpTeam,.bpChoice,.bpStrip,.bpTools,.bpRead,.value-line,.value-math').evaluateAll((els) =>
         els.every((el) => el.scrollWidth <= el.clientWidth + 1)), tab + ' overflow at ' + width)
     }
   }

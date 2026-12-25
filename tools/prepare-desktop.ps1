@@ -1,4 +1,4 @@
-# Downloads for builders only. No network fetch at application start.
+# Model files are pinned at build time and never fetched when the application starts.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root

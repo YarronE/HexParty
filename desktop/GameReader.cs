@@ -105,10 +105,19 @@ internal static class GameReader
             "3040" => "3003", "3042" => "3004", "3121" => "3119", _ => x
         }).Where(Catalog.Items.Contains).Distinct();
         var own = Finished(inventory).Take(6 - completed.Length - (boots == "" ? 0 : 1)).ToArray();
-        // Only the public inventory and a catalog hero ID leave this parser. In
-        // particular, do not treat runes, item IDs or spell IDs as held augments.
-        var opponents = opposite.Select((p, i) => new Opponent(enemies[i],
-            Finished(p.Prop("items").Rows().Take(12).Select(x => x.Str("itemID"))).Take(6).ToArray())).ToArray();
+        // Read only visible levels and the local player's spendable gold.
+        // Missing is different from zero. Do not infer enemy gold or held augments.
+        static int? Level(JsonElement row) => row.Metric("level") is int level and >= 1 and <= 30 ? level : null;
+        var active = node.Prop("activePlayer");
+        var gold = active.Prop("currentGold").IsNumber(out var balance) && balance is >= 0 and <= 999999
+            ? (int?)Math.Floor(balance) : null;
+        var opponents = opposite.Select((p, i) =>
+        {
+            var visible = p.Prop("items").Rows().Take(12).Select(x => x.Str("itemID")).ToArray();
+            var shoes = visible.FirstOrDefault(Catalog.Boots.Contains) ?? "";
+            return new Opponent(enemies[i], Finished(visible).Take(shoes == "" ? 6 : 5).ToArray(),
+                Level: Level(p), Boots: shoes);
+        }).ToArray();
         var players = ReadRows(my, "scores");
         var events = node.Prop("events").Prop("Events");
         var end = events.Rows().LastOrDefault(x => x.Str("EventName") == "GameEnd");
@@ -119,7 +128,7 @@ internal static class GameReader
             last.Prop("EventTime").IsNumber(out var at) && at >= 0 && at <= seconds + 2
             ? new(id, at) : null;
         return new(allies[0], allies, enemies, own, players, seconds, end.ValueKind == JsonValueKind.Object,
-            win, side == "ORDER" ? 100 : 200, completed, boots, anchor, opponents);
+            win, side == "ORDER" ? 100 : 200, completed, boots, anchor, opponents, Level(me) ?? Level(active), gold);
     }
 
     // The event endpoint includes the event at the requested index. Bind

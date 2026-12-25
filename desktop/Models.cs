@@ -30,6 +30,11 @@ internal static class Assets
 // Shared catalog generated from the portable UI. Never forward names supplied by the client.
 internal static class Catalog
 {
+    public static readonly string BuiltPatch, BuiltVersion;
+    public static readonly int BuiltSeq;
+    public static readonly DateTimeOffset BuiltAt;
+    public static readonly Dictionary<string, string> BuiltChecks = new(), Effects;
+    public static readonly Dictionary<string, Dictionary<string,double>> BaseStats, BaseGear;
     public static readonly Dictionary<string, string> Cards = new();
     public static readonly HashSet<string> Heroes = new();
     public static readonly Dictionary<string, string> HeroNames = new();
@@ -37,12 +42,23 @@ internal static class Catalog
     public static readonly HashSet<string> Items = new();
     public static readonly Dictionary<string, (string Name, int Price, int Tile)> Gear = new();
     public static readonly HashSet<string> Boots = new();
+    public static readonly Dictionary<string,string> BootNames;
     private static readonly Dictionary<string, string> ByName = new(StringComparer.OrdinalIgnoreCase);
     private static string Key(string value) => new(value.Where(char.IsLetterOrDigit).ToArray());
     static Catalog()
     {
         using var file = Assets.Open("catalog.json");
         using var doc = JsonDocument.Parse(file);
+        Effects = doc.RootElement.GetProperty("effects").Deserialize<Dictionary<string,string>>()!;
+        BaseStats = doc.RootElement.GetProperty("champions").Deserialize<Dictionary<string,Dictionary<string,double>>>()!;
+        BootNames = doc.RootElement.GetProperty("bootNames").Deserialize<Dictionary<string,string>>()!;
+        BaseGear = doc.RootElement.GetProperty("stats").Deserialize<Dictionary<string,Dictionary<string,double>>>()!;
+        var meta = doc.RootElement.GetProperty("meta");
+        BuiltPatch = meta.Str("patch");
+        BuiltVersion = doc.RootElement.Str("version");
+        BuiltSeq = int.Parse(meta.Str("ref").Split("-v").Last(), System.Globalization.CultureInfo.InvariantCulture);
+        BuiltAt = meta.GetProperty("at").GetDateTimeOffset();
+        foreach (var p in meta.GetProperty("checks").EnumerateObject()) BuiltChecks.Add(p.Name, p.Value.GetString()!);
         foreach (var h in doc.RootElement.Prop("heroes").Rows())
         {
             var id = h.Str("id");
@@ -112,7 +128,7 @@ internal static class Fields
 internal sealed record Player(string Hero, int K, int D, int A, int? Hit = null, int? Tank = null,
     int? Save = null, int? Cc = null);
 internal sealed record Draft(string Hero, string[] Allies, string[] Bench, string[]? Offers = null);
-internal sealed record Opponent(string Hero, string[] Items, string[]? Augments = null);
+internal sealed record Opponent(string Hero, string[] Items, string[]? Augments = null, int? Level = null, string Boots = "");
 internal sealed record Flow(string Phase, long Game, long Queue, string Mode)
 {
     public bool Ranked => Queue is 420 or 440;
@@ -130,7 +146,7 @@ internal sealed record Flow(string Phase, long Game, long Queue, string Mode)
 internal readonly record struct EventAnchor(int Id, double Time);
 internal sealed record Live(string Hero, string[] Allies, string[] Enemies, string[] Items,
     Player[] Players, double Time, bool Ended, bool? Win, int Team, string[]? Completed = null, string Boots = "",
-    [property: JsonIgnore] EventAnchor? Anchor = null, Opponent[]? Opponents = null);
+    [property: JsonIgnore] EventAnchor? Anchor = null, Opponent[]? Opponents = null, int? Level = null, int? Gold = null);
 
 internal sealed record Final(Player[] Players, bool? Win, string Source, string[]? Augments = null);
 
@@ -140,16 +156,17 @@ internal sealed record Update(string Kind, string Hero = "", string[]? Allies = 
     string Status = "", bool Preview = false, int Frame = 0, long Round = 0,
     long Offer = 0, int Slot = -1, [property: JsonIgnore] long Lease = 0, string[]? Completed = null,
     string Boots = "", bool Visual = false, Opponent[]? Opponents = null, string[]? Offers = null,
-    BoardMark[]? Board = null, RankDraft? Ranked = null);
+    BoardMark[]? Board = null, RankDraft? Ranked = null, int? Level = null, int? Gold = null);
 
 internal sealed record DraftLine(string Id, string Reason);
 internal sealed record Advice(string Title, string Tag, string Reason, bool Highlight);
 internal sealed record Hud(string Hero, string Ally, string Enemy, string Build, Advice[] Cards,
     string Picks = "", string Why = "", string[]? Gear = null, string Sell = "", string Counter = "", string Keep = "",
-    DraftLine[]? Draft = null, string DraftTitle = "")
+    DraftLine[]? Draft = null, string DraftTitle = "", int? TradeCost = null)
 {
     public bool Valid() => Draft == null && Hero?.Length is > 0 and < 32 && Ally?.Length < 72 && Enemy?.Length < 72 &&
         Build?.Length < 96 && Picks?.Length < 128 && Why?.Length < 96 &&
+        (TradeCost == null || Sell != "" && TradeCost is >= -19999 and <= 19999) &&
         Sell != null && (Sell == "" || Catalog.Items.Contains(Sell) &&
             Gear is { Length: 1 } && Gear[0] != Sell) &&
         Counter?.Length < 96 && Keep?.Length < 80 &&

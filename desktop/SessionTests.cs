@@ -133,6 +133,19 @@ internal static partial class SelfTest
         var game = GameReader.Current(Sample.Response(), Sample.Playing, out _)!;
         Check(game is { Hero: "222", Team: 100 } && game.Allies[0] == "222" && game.Enemies.Length == 5 &&
             game.Items.SequenceEqual(["6676"]) && game.Players[0].K == 18, "self, teams, items");
+        var sampleJson = System.Text.Json.Nodes.JsonNode.Parse(Sample.Response().GetRawText())!;
+        sampleJson["activePlayer"]!["currentGold"] = 1144.98;
+        var roster = sampleJson["allPlayers"]!.AsArray();
+        var mine = roster.Single(row => (string?)row!["riotId"] == "Sample#0")!;
+        mine["level"] = 18;
+        roster.Single(row => (string?)row!["riotId"] == "Sample#5")!["level"] = 16;
+        var parsed = GameReader.Current(System.Text.Json.JsonSerializer.SerializeToElement(sampleJson), Sample.Playing, out _)!;
+        Check(parsed is {Level:18,Gold:1144} && parsed.Opponents!.Single(x => x.Hero == "67").Level == 16, "visible levels and spendable gold");
+        sampleJson["activePlayer"]!["currentGold"] = -1;
+        mine["level"] = 50;
+        var absent = GameReader.Current(System.Text.Json.JsonSerializer.SerializeToElement(sampleJson), Sample.Playing, out _)!;
+        Check(absent is {Level:null, Gold:null}, "invalid live metrics stay unknown");
+        Console.WriteLine("PASS pack-level game inputs for quantitative recommendations");
         var upgraded = GameReader.Current(Sample.Response(inventory: [3040, 3042, 3121, 228002, 223069, 226668]),
             Sample.Playing, out _)!;
         Check(upgraded.Items.SequenceEqual(["3003", "3004", "3119"]) &&
@@ -152,11 +165,11 @@ internal static partial class SelfTest
         var buy = GameReader.Current(Sample.Response(opponentItems: [3040, 3042, 3075, 3075, 3111, 2003, 99999]), null, out _)!;
         var sale = GameReader.Current(Sample.Response(opponentItems: []), null, out _)!;
         Check(sightings.Step(null, buy, 100, true)?.Opponents?.Single(x => x.Hero == "67") is
-            { Items: ["3003", "3004", "3075"], Augments: null } &&
+            { Items: ["3003", "3004", "3075"], Boots: "3111", Augments: null } &&
             sightings.Step(null, buy, 150, true)?.Kind == "live" &&
             sightings.Step(null, buy, 200, true) == null &&
             sightings.Step(null, sale, 300, true)?.Opponents?.Single(x => x.Hero == "67") is
-            { Items.Length: 0, Augments: null }, "redacted live purchases, deduplication and sales");
+            { Items.Length: 0, Boots: "", Augments: null }, "redacted live purchases, deduplication and sales");
         Console.WriteLine("PASS opponent inventory changes alone update the snapshot without inferring augments");
         var nextLobby = new GameSession();
         nextLobby.Step(null, game, 100, true);

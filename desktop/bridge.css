@@ -165,6 +165,37 @@ body:has(.hp-teams) .hero-name::after {
     display: none;
   }
 }
+
+/* Desktop-only actions. The portable page has no connection to Codex. */
+.tools .codex-open { color: #7befe1; white-space: nowrap; font-size: 14px; padding: 6px 10px; }
+#feedInfo { border-bottom: 1px solid #25404b; margin-bottom: 16px; padding-bottom: 5px; }
+#feedInfo .spread { gap: 10px; }
+#feedInfo strong, .analysis-note h3 { color: #ffda98; }
+#feedInfo .warn { color: #ffd189; }
+#feedInfo .feed-switch { display: inline-flex; gap: 10px; align-items: center; color: #d7e3ed; }
+.feed-switch::after {
+  content: ''; height: 16px; width: 28px; border-radius: 10px;
+  background: radial-gradient(circle at 8px, #071622 5px, transparent 5.5px), #8d9fa9;
+}
+.feed-switch[aria-checked=true]::after {
+  background: radial-gradient(circle at 20px, #071622 5px, transparent 5.5px), #64f2d5;
+}
+.feed-changes { margin: 12px 0; }
+.change-list { max-height: 16rem; overflow: auto; margin: 5px 0 10px; }
+.change-list table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.change-list th, .change-list td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #243842; }
+.change-list td:last-child { text-align: right; white-space: nowrap; }
+.change-list b { color: #ffda98; }
+.fact-preview summary, .feed-changes summary { color: #7befe1; cursor: pointer; padding: 7px 0; }
+.fact-preview pre { font-size: 14px; line-height: 1.5; padding: 12px; background: #04111d;
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; max-height: 34vh; }
+.analysis-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 18px; }
+.analysis-note p { line-height: 1.72; color: #e2edf6; }
+.analysis-note p + p { border-top: 1px solid #26444e; padding-top: 12px; }
+#codex-body small { display: block; margin-top: 15px; color: #a4bacb; }
+@media (max-width: 950px) {
+  .tools .codex-open { font-size: 13px; padding: 5px 8px; }
+}
 @media (max-width: 1040px) and (min-width: 901px) {
   .hp-faces > span {
     flex-direction: column;

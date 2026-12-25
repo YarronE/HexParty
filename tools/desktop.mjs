@@ -1,4 +1,4 @@
-import './build.mjs'
+import { html as home } from './build.mjs'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -6,9 +6,14 @@ import { runInNewContext } from 'node:vm'
 
 // Only the generated page can access the native bridge. Keep the portable HTML independent.
 const read = (name) => readFile(name, 'utf8')
-const home = await read('dist/HexParty.html')
 const database = runInNewContext((await read('data/DB.js')) + '\nDB')
-const boots = Object.keys(runInNewContext((await read('src/engine.js')) + '\nEngine.boots', { DB: database }))
+const combat = runInNewContext((await read('data/Combat.js')) + '\nCombat')
+const bootNames = runInNewContext((await read('src/engine.js')) + '\nEngine.boots', { DB: database })
+const boots = Object.keys(bootNames)
+// Data Dragon 16.24.1 retail prices for boots omitted from the core build table.
+// --feed-fixture compares the full baseline against the upstream item file.
+const footwear = {1001:300,3006:1100,3008:1100,3009:1000,3020:1100,3047:1200,3111:1250,3158:900}
+assert.ok(boots.every(id => footwear[id] > 0))
 assert.ok(boots.length && boots.every((id) => /^\d+$/.test(id) && !database.items[id]))
 const heroes = Object.values(database.heroes).map(({ id, name, title, keys }) => ({
   id,
@@ -48,9 +53,14 @@ await sharp({
 const symbols = Object.values(database.augments).map(({ id, rarity }) => ({ id, rarity }))
 await writeFile(
   'desktop/obj/catalog.json',
-  JSON.stringify({ heroes, cards, boots, gear, symbols, items: Object.keys(database.items) }),
+  JSON.stringify({ heroes, cards, boots, gear, symbols, items: Object.keys(database.items),
+    meta: database.meta, version: combat.version, bootNames,
+    champions: Object.fromEntries(heroes.map(({id}) => [id, {...combat.heroes[id], attackrange: database.heroes[id].range}])),
+    stats: Object.fromEntries(Object.entries(combat.items).map(([id, values]) =>
+      [id, {...values, price: database.items[id]?.price ?? footwear[id]}])),
+    effects: Object.fromEntries(Object.values(database.augments).map(a => [a.name, a.text])) }),
 )
-const extra = await read('desktop/bridge.js')
+const extra = (await Promise.all(['dataView', 'analysisView', 'bridge'].map(name => read('desktop/' + name + '.js')))).join('\n;\n')
 const style = await read('desktop/bridge.css')
 assert.ok(!/<\/script/i.test(extra))
 const desktop = home

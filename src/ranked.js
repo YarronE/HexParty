@@ -41,6 +41,12 @@ const Ranked = (() => {
     catch: ids('1 3 22 25 32 53 57 60 80 89 90 99 103 111 113 127 142 202 254 412 518 555'),
     immobile: ids('1 9 13 21 22 30 34 37 45 50 61 63 69 74 90 96 99 101 110 112 115 134 136 143 147 161 202 222 235 523 800 901 910'),
     disengage: ids('12 25 34 40 44 45 78 79 117 127 163 201 223 267 412 888 902'),
+    // Broad power windows signal team needs, not individual champion strength.
+    early: ids('2 5 7 19 20 21 22 43 51 53 58 59 60 64 76 80 89 111 119 122 126 133 166 236 240 421 429 555 875'),
+    scaling: ids('8 10 11 13 14 15 18 23 24 29 30 31 34 36 37 38 41 45 67 69 75 96 112 114 136 145 200 203 221 222 235 268 523 887 895 901'),
+    mixed: ids('10 19 24 35 77 96 102 110 145'),
+    control: ids('5 6 9 13 18 19 24 26 27 33 35 37 39 43 44 50 56 58 64 67 69 72 74 77 78 82 85 92 98 101 106 112 114 117 120 122 126 133 136 157 164 201 223 233 234 235 240 245 246 266 268 421 427 429 432 517 711 777 799 800 805 876 888 897 902 904 910 950'),
+    setup: ids('1 4 12 22 32 53 54 57 59 62 80 89 90 111 113 127 131 150 154 254 412 497 516 526'),
     knockup: ids('3 12 14 20 31 40 53 54 59 62 79 113 131 154 267 412 497 516 526 875'),
   }
   const groups = Object.fromEntries(Object.entries(traits).map(([k, v]) => [k, new Set(v)]))
@@ -126,8 +132,122 @@ const Ranked = (() => {
   const count = (team, key) => team.filter((id) => is(id, key)).length
   const find = (team, key) => team.find((id) => is(id, key))
   const tuple = (team, key) => team.filter((id) => is(id, key)).slice(0, 2).map(names).join('、')
+  // A flex pick can occupy a lane even when we would not suggest it for that lane.
+  // Never assume the client's portrait order is positional. All legal assignments
+  // must have the same answer, including assignments where the lane is still empty.
+  const possible = {
+    top: ids('4 43 67 104 107 110 166 203 950'),
+    jungle: ids('2 14 17 24 27 36 54 75 82 143 164 266 875 887'),
+    middle: ids('10 14 17 23 29 30 31 41 54 58 85 86 92 96 104 133 266 555 875 950'),
+    bottom: ids('13 34 63 69 74 99 101 112 134 136 161 166 203 800 910'),
+    utility: ids('9 14 17 20 21 31 35 60 69 74 76 90 98 110 115 127 142 154 163 517 711 800'),
+  }
+  function laneOpponent(role, enemies) {
+    if (!enemies.length || enemies.length > 5) return ''
+    const seats = enemies.map(id => ({ id, lanes: Object.keys(lanes).filter(k =>
+      lanes[k].includes(id) || flex[k].includes(id) || possible[k].includes(id)) }))
+      .sort((a,b) => a.lanes.length - b.lanes.length)
+    const outcomes = new Set()
+    const used = new Set()
+    function visit(i, occupant) {
+      if (outcomes.size > 1 || outcomes.has('')) return
+      if (i === seats.length) return outcomes.add(occupant)
+      const seat = seats[i]
+      for (const lane of seat.lanes) {
+        if (used.has(lane)) continue
+        used.add(lane)
+        visit(i + 1, lane === role ? seat.id : occupant)
+        used.delete(lane)
+      }
+    }
+    visit(0, '')
+    return outcomes.size === 1 ? [...outcomes][0] : ''
+  }
+
+  // These are matchup mechanics, not performance data. At most one lane
+  // interaction contributes per candidate, in addition to whole-team fit.
+  const matchups = {
+    top: [
+      ['10 36 75', '2 17 58 80 122 126 133 240 875', '前期控线，压缩对方补刀空间'],
+      ['2 19 23 24 48 82 114 122 420 875', '6 17 54 69 78 79 85 126 133 150', '打完就拉开，避免长时间对拼'],
+      ['17 67 85 126 133 150', '39 54 58 106 164 240 266', '等对方交掉自保技能再近身'],
+    ],
+    jungle: [
+      ['9 11 28 30 102 141 200', '5 19 59 60 64 76 104 203 421', '前期配合有线权的队友争河道'],
+      ['5 19 60 64 76 104 203 421', '5 19 59 64 77 104 421', '前期能接小团，留意野区入侵'],
+    ],
+    middle: [
+      ['8 13 38 45 112 136 268 901', '3 4 7 91 103 127 166 238', '先推线，和打野一起争资源'],
+      ['7 38 55 84 91 105 157 238 246 777', '1 3 69 90 127 163 711', '等对方进场，留控制反打'],
+      ['61 99 101 112 134 161 910', '7 55 84 103 105 238', '等控制交掉，再用位移贴身'],
+    ],
+    bottom: [
+      ['29 67 96 145 221 222 523 901', '21 22 51 110 119 236 429', '前期换血压补刀，延后对方成装'],
+      ['21 51 110 119 236 429', '15 22 51 81 110 202', '用远程技能补刀，避开强势期'],
+    ],
+    utility: [
+      ['53 111 412 555', '25', '留黑盾挡钩，给队友撤退空间', 15],
+      ['53 89 111 412 526', '12 40 44 117 201 267', '留控制反打，替队友拉开距离'],
+      ['16 37 117 267 350 902', '53 89 111 412 497 526 555', '找机会先手，别反复消耗'],
+    ],
+  }
+  function laneTactic(role, rival, id) {
+    const match = matchups[role].find(([enemies, answers]) =>
+      ids(enemies).includes(rival) && ids(answers).includes(id))
+    if (!match) return
+    const [, , idea, weight = 10] = match
+    const encounter = role === 'jungle' ? '若野区遇到' : '若对线'
+    return { weight, text: `${encounter}${names(rival)}，${idea}` }
+  }
+
+  // Pair an initiator with an ability that is much easier to land on a
+  // controlled target. Named champion pairs take precedence over this rule.
+  const follow = {
+    1:'接眩晕', 3:'接大招击飞', 14:'蓄力接击飞', 22:'接大招续控',
+    25:'接禁锢', 31:'接破裂击飞', 32:'接大招续控', 34:'接冰球眩晕', 45:'用扭曲空间封退路',
+    51:'接夹子', 61:'接冲击波', 63:'先挂灼烧再接眩晕', 79:'接肉弹冲击',
+    89:'接日炎耀斑', 99:'接光之束缚', 103:'接魅惑', 110:'接大招禁锢',
+    113:'接大招续控', 127:'接冰冻', 134:'推球接晕', 143:'接藤蔓禁锢', 147:'接大招魅惑',
+    161:'接击飞', 163:'接岩突抬回', 202:'接致命华彩', 222:'铺夹子封退路',
+    267:'接水泡', 412:'接钩续控', 498:'铺羽毛接倒钩', 516:'接大招击飞', 518:'接大招续控',
+  }
+  const damageType = id => !is(id,'damage') || is(id,'enchanter') || is(id,'mixed')
+    ? '' : is(id,'magic') ? 'magic' : 'physical'
+  function skew(team) {
+    // Do not infer a damage imbalance from a support, a tank or a single carry.
+    const types = team.map(damageType).filter(Boolean)
+    return types.length >= 2 && new Set(types).size === 1 ? types[0] : ''
+  }
+  function composition(allies, enemies, role, skipLane) {
+    const opponent = skipLane ? '' : laneOpponent(role, enemies)
+    const damage = skew(allies)
+    const enemyDamage = skew(enemies)
+    const early = count(allies,'early'), late = count(allies,'scaling')
+    const tempo = late >= 2 && !early ? 'early' : early >= 2 && !late ? 'scaling' : ''
+    const opener = find(allies,'setup')
+    const responder = allies.find(x => follow[x])
+    const noControl = allies.length >= 2 && !opener &&
+      !allies.some(x => is(x, 'catch') || is(x,'knockup') || is(x,'control') || follow[x])
+    const attacks = count(enemies,'engage')
+    const counters = count(enemies,'disengage')
+    const ourNeed = damage ? (damage === 'physical' ? '我方偏物理' : '我方偏魔法')
+      : tempo === 'early' ? '我方需要发育' : tempo === 'scaling' ? '我方前期强'
+      : noControl ? '我方缺硬控' : allies.length >= 3 && !count(allies,'tank') && !count(allies,'fighter')
+        ? '我方缺前排' : allies.length >= 3 && !count(allies,'engage') ? '我方缺先手' : ''
+    const theirPlan = attacks >= 2 ? '对方强开多' : counters >= 2 ? '对方擅长反打'
+      : count(enemies,'autos') >= 2 ? '对方依赖普攻' : count(enemies,'dive') >= 2 ? '对方突进多'
+      : count(enemies,'tank') >= 2 ? '对方前排多' : count(enemies,'poke') >= 2 ? '对方消耗强'
+      : enemyDamage ? (enemyDamage === 'physical' ? '对方偏物理' : '对方偏魔法')
+      : count(enemies,'early') >= 2 ? '对方前期强' : count(enemies,'scaling') >= 2 ? '对方需要发育' : ''
+    const lane = opponent ? `对方${roleNames[role]}可能是${names(opponent)}` : ''
+    return {
+      damage, enemyDamage, tempo, opener, responder, noControl, attacks, counters, opponent,
+      read: [ourNeed, theirPlan, lane].filter(Boolean),
+    }
+  }
+
   function evaluate(id, state) {
-    const { allies, enemies, stars, role, style, lead } = state
+    const { allies, enemies, stars, role, style, lead, comp } = state
     const favorite = stars.includes(id)
     const order = lead.indexOf(id)
     let score = (favorite ? 13 : 0) + (order === -1 ? 0 : (lead.length - order) * 0.48)
@@ -146,10 +266,11 @@ const Ranked = (() => {
     if (style === 'protect' && has('disengage')) score += 4
     if (style === 'engage' && has('knockup')) score += 4
     const pair = partners.find(([x, y]) => x === id && allies.includes(y) || y === id && allies.includes(x))
+    const ballCarrier = has('dive') && allies.includes('61')
     if (pair) a(23, pair[2])
     else if (id === '157' && find(allies, 'knockup')) a(13, `接${names(find(allies, 'knockup'))}的击飞进场`)
     else if (has('knockup') && allies.includes('157')) a(13, '击飞给亚索接大招')
-    else if (has('dive') && allies.includes('61')) a(8, '带着奥莉安娜的球进场')
+    else if (ballCarrier) a(8, '带着奥莉安娜的球进场')
     const focus = allies.find(x => is(x, 'immobile') && is(x, 'damage'))
     const frontline = { 54:'护甲撑起前排，大招找后排', 98:'大招支援后排，落地嘲讽', 516:'顶住第一波，大招打第二段控制',
       33:'绕到侧面逼走位，再嘲讽', 14:'用护盾吸收第一轮伤害', 111:'站在前面逼走位，找机会出钩',
@@ -158,16 +279,32 @@ const Ranked = (() => {
       const front = count(allies, 'tank')
       if (!damageFirst && !front && has('tank')) a(count(allies, 'fighter') >= 2 ? 4 : allies.length === 1 ? 6 : 11, frontline[id] || '补前排，替队友先接技能')
       if (!front && !count(allies, 'fighter') && has('fighter') && !has('tank')) a(5, '队友偏脆，近身牵制对方前排')
-      if (!damageFirst && !count(allies, 'engage') && has('engage')) a(8, '我方缺先手，主动找开团机会')
+      // Only one reward for a control chain. Hand-authored pairs above
+      // already describe their setup and should not earn it a second time.
+      if (!pair && comp.opener && follow[id]) {
+        a(comp.responder && comp.responder !== comp.opener ? 4 : 9, `${names(comp.opener)}先控住人，再${follow[id]}`)
+      } else if (!pair && !comp.opener && comp.responder && !(comp.responder === '61' && ballCarrier) && has('setup')) {
+        a(10, `先控住人，让${names(comp.responder)}${follow[comp.responder]}`)
+      } else if (comp.noControl && (has('catch') || has('setup') || has('knockup'))) {
+        a(10, '补硬控，方便队友集火')
+      } else if (!damageFirst && !count(allies, 'engage') && has('engage')) a(8, '我方缺先手，主动找开团机会')
       if (!damageFirst && focus && has('protect') && !count(allies, 'protect')) a(8, `守住${names(focus)}的输出位置`)
-      const carries = allies.filter(x => is(x, 'damage') && !is(x, 'enchanter'))
-      if (has('damage') && carries.length >= 2 && carries.every(x => is(x, 'magic') !== has('magic'))) {
+      if (comp.damage && damageType(id) && damageType(id) !== comp.damage)
         a(14, has('magic') ? '我方物理伤害多，补魔法输出' : '我方魔法伤害多，补物理输出')
-      }
+      if (comp.tempo === 'early' && has('early'))
+        a(9, `前期争主动，给${names(find(allies,'scaling'))}留发育时间`)
+      if (comp.tempo === 'scaling' && has('scaling') && has('damage'))
+        a(9, '队友前期强，补后期输出')
       if (allies.length >= 2 && has('damage') && count(allies, 'sustained') === 0 && has('sustained')) a(8, '我方缺持续输出，接团多打一轮')
       if (front >= 2 && has('tank')) score -= 6
       if (front >= 2 && has('damage')) a(7, '我方已有前排，可以放手打输出')
       if (has('poke') && count(allies, 'poke') >= 1) a(5, `跟${names(find(allies, 'poke'))}一起远程压血线`)
+    }
+    const lane = comp.opponent && laneTactic(role, comp.opponent, id)
+    if (lane) e(lane.weight, lane.text)
+    if (has('early') && comp.tempo !== 'early' && !count(allies,'early')) {
+      if (count(enemies,'scaling') >= 2) e(7, '前期争资源，别让对方安稳发育')
+      else if (count(enemies,'early') >= 2) e(7, '补前期战力，应对对方抢节奏')
     }
     const autos = count(enemies, 'autos')
     if (autos && ['54','33','24','98','17'].includes(id)) {
@@ -181,27 +318,34 @@ const Ranked = (() => {
       e((dash >= 2 ? 15 : 8) + (id === '78' ? 3 : 0), `${tuple(enemies,'dash')}靠近时${tactic}`)
     }
     const dive = count(enemies, 'dive')
-    if (dive && has('disengage') && !dashCounter) e(dive >= 2 ? 13 : 8, `拦住${tuple(enemies,'dive')}切后排`)
+    if (comp.attacks >= 2 && has('disengage') && !dashCounter) {
+      // A support's lane answer to a hook is also part of their anti-engage value.
+      e(lane && role === 'utility' ? 4 : 14, `留控制反打${tuple(enemies,'engage')}的强开`)
+    } else if (dive && has('disengage') && !dashCounter) e(dive >= 2 ? 13 : 8, `拦住${tuple(enemies,'dive')}切后排`)
     else if (dive && has('protect') && !dashCounter) e(7, `防${names(find(enemies,'dive'))}切入，给队友留退路`)
     if (dive && role === 'bottom' && ['81','498','18','15','145','67','221'].includes(id)) e(dive >= 2 ? 16 : 8, `留自保技能应付${tuple(enemies,'dive')}`)
     if (dive >= 2 && has('immobile') && !has('disengage')) score -= 7
     const walls = count(enemies, 'tank')
     if (walls && has('melt')) {
       const antiTank = { 48:'窃取双抗', 67:'打三环真伤', 96:'开生化弹幕', 110:'引爆枯萎', 145:'连续叠电浆', 114:'击破弱点', 887:'用剪刀中心命中' }
-      e(walls >= 2 ? 21 : 10, `${antiTank[id] || '持续输出'}，处理${tuple(enemies, 'tank')}`)
+      const needPeel = role === 'utility' && !damageFirst && comp.attacks >= 2
+      e(needPeel ? 8 : walls >= 2 ? 21 : 10, `${antiTank[id] || '持续输出'}，处理${tuple(enemies, 'tank')}`)
     }
     if (walls >= 2 && has('burst') && !has('melt')) score -= 5
-    const mages = enemies.filter(x => is(x,'magic') && is(x,'damage'))
+    const mages = enemies.filter(x => damageType(x) === 'magic')
+    if (!autos && comp.enemyDamage === 'physical' && ['54','33'].includes(id))
+      e(10, '对方物理伤害多，堆护甲承伤')
     if (mages.length && ['3','38'].includes(id)) e(mages.length >= 2 ? 21 : 9, `用魔法护盾挡${mages.slice(0,2).map(names).join('、')}的伤害`)
     if (!damageFirst && has('engage') && count(enemies,'poke') >= 2) e(11, `抢先开团，少吃${tuple(enemies,'poke')}的消耗`)
     if ((has('dive') || has('catch')) && find(enemies, 'immobile')) e(7, `盯住缺少位移的${names(find(enemies, 'immobile'))}`)
-    if (has('poke') && enemies.length >= 2 && !dive && !count(enemies, 'engage')) e(6, '对方难近身，先消耗再接团')
-    if (has('dive') && count(enemies,'disengage') >= 2) score -= 8
+    if (has('poke') && comp.counters >= 2 && !dive) e(9, '对方擅长反打，远程消耗逼出技能')
+    else if (has('poke') && enemies.length >= 2 && !dive && !comp.attacks) e(6, '对方难近身，先消耗再接团')
+    if (has('dive') && comp.counters >= 2) score -= 8
     reasons.sort((x,y) => y.value - x.value)
     const best = reasons[0]
     const other = best && reasons.find(r => r.side !== best.side)
     const first = best?.why || gamePlan(id, style)
-    const detail = other?.why || (best && play[id] && first !== play[id] && first !== frontline[id] && !pair ? play[id] : '')
+    const detail = other?.why || (!pair && best?.side === 'ally' && reasons[1]?.value >= 8 ? reasons[1].why : '')
     const brief = first.replace('我方物理伤害多，补魔法输出', '补魔法输出')
       .replace('我方魔法伤害多，补物理输出', '补物理输出')
     return { id, score, favorite, short: brief, reason: detail ? `${first}。${detail}` : first }
@@ -238,14 +382,16 @@ const Ranked = (() => {
     const mine = hasHero(input.mine) ? input.mine : ''
     const intent = hasHero(input.intent) ? input.intent : ''
     const bans = distinct(input.bans)
-    const allies = distinct(input.allies).filter(id => id !== mine)
-    const enemies = distinct(input.enemies)
+    const seenAllies = distinct(input.allies), seenEnemies = distinct(input.enemies)
     const intents = distinct(input.intents)
-    const blocked = new Set([...bans, ...allies, ...enemies, ...intents, mine])
+    const blocked = new Set([...bans, ...seenAllies, ...seenEnemies, ...intents, mine])
+    // A contradictory observation can rule out a pick, but cannot justify a counter.
+    const allies = seenAllies.filter(id => id !== mine && !bans.includes(id) && !seenEnemies.includes(id))
+    const enemies = seenEnemies.filter(id => !bans.includes(id) && !seenAllies.includes(id))
     const pool = (values) => Array.isArray(values) ? new Set(distinct(values)) : null
     const pickable = pool(input.pickable)
     const bannable = pool(input.bannable)
-    const result = { role, style, picks: [], banTips: [], fallback: false, message: '' }
+    const result = { role, style, picks: [], banTips: [], fallback: false, message: '', read: [], opponent: '' }
     if (mine || input.phase === 'locked') return { ...result, message: mine ? `已锁定${names(mine)}` : '已锁定' }
     if (!role) return { ...result, message: '先选分路' }
     const state = { role, style, allies, enemies, intent, stars, lead: ids(laneLead[role]) }
@@ -260,6 +406,12 @@ const Ranked = (() => {
       state.style = 'auto'
       result.fallback = true
       result.message = `${roleNames[role]}暂无「${styleNames[style]}」人选，已按阵容推荐同分路英雄`
+    }
+    const ready = input.phase !== 'ban' && !input.verifying
+    state.comp = composition(allies, enemies, role, !ready || input.visual || enemies.length !== seenEnemies.length)
+    if (ready) {
+      result.opponent = state.comp.opponent
+      result.read = state.comp.read
     }
     const ordered = choices.map(id => evaluate(id, state))
       .sort((x, y) => y.score - x.score || Number(y.favorite) - Number(x.favorite) || Number(x.id) - Number(y.id))

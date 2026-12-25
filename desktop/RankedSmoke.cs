@@ -52,6 +52,7 @@ internal sealed partial class MainWindow
         await Browser.ExecuteScriptAsync($"window.chrome.webview.postMessage({{type:'rankHud',payload:{{frame:{previous},tips:[]}}}})");
         await until("!document.querySelector('.bpBanPhase,.bpTips') && document.querySelector('.bpChoice h3')?.innerText==='墨菲特'", "pick stage has no stale ban tips");
         await shot("ranked-desktop");
+        await PreviewService(until, "ranked", true, shot);
         if (hud?.Draft is not [{ Id:"54" },_,_]) throw new InvalidDataException("stale ban response");
         var area = new Rectangle(SystemInformation.VirtualScreen.Left - 4400,SystemInformation.VirtualScreen.Top - 3200,1920,1080);
         PresentPanels(area,hud);

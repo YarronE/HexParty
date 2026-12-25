@@ -1,0 +1,28 @@
+/* Summarize the visible draft in the available space opposite the play style. */
+.bpRead {
+  grid-area: 2 / 2;
+  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px 16px;
+  max-width: clamp(340px, calc(100vw - 660px), 620px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #c6dce5;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.bpRead li { overflow-wrap: anywhere; }
+@media (min-width: 1180px) {
+  .bpRead li + li { padding-inline-start: 16px; border-inline-start: 1px solid #416275; }
+}
+@media (max-width: 1040px) {
+  .bpRead { grid-area: 3 / 1 / 4 / -1; justify-self: start; justify-content: flex-start; max-width: 100%; }
+}
+@media (max-width: 530px) {
+  .bpRead { font-size: 13px; }
+  .bpRead li:nth-child(3) { flex-basis: 100%; }
+}
